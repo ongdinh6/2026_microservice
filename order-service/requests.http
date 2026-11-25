@@ -1,0 +1,40 @@
+### Gọi thử order-service (VS Code: extension "REST Client"; IntelliJ: có sẵn). Bấm "Send Request" trên mỗi khối.
+@base = http://localhost:8081
+
+### 1. Tạo đơn hợp lệ → 202 Accepted + header Location + status PENDING
+# @name createOrder
+POST {{base}}/api/orders
+Content-Type: application/json
+
+{
+  "customerId": "11111111-1111-1111-1111-111111111111",
+  "productId": "22222222-2222-2222-2222-222222222222",
+  "quantity": 2
+}
+
+### 2. Lấy đơn vừa tạo (dùng id từ request 1)
+GET {{base}}/api/orders/{{createOrder.response.body.id}}
+
+### 3. Body sai → 400 application/problem+json, có "errors" theo từng field
+POST {{base}}/api/orders
+Content-Type: application/json
+
+{
+  "customerId": "11111111-1111-1111-1111-111111111111",
+  "quantity": 0
+}
+
+### 4. JSON hỏng → 400
+POST {{base}}/api/orders
+Content-Type: application/json
+
+{ not json
+
+### 5. Đơn không tồn tại → 404 ProblemDetail
+GET {{base}}/api/orders/00000000-0000-0000-0000-000000000000
+
+### 6. id không phải UUID → 400
+GET {{base}}/api/orders/abc
+
+### 7. Health (liveness/readiness)
+GET {{base}}/actuator/health

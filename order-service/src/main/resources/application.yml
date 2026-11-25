@@ -1,0 +1,53 @@
+# Cấu hình mặc định = chạy trên máy host (IntelliJ / mvnw), hạ tầng trong docker compose.
+server:
+  port: 8081
+
+spring:
+  application:
+    name: order-service
+
+  datasource:
+    url: jdbc:postgresql://localhost:5433/orderdb   # 5433 = Postgres của docker compose (5432 bị Postgres Windows chiếm)
+    username: ${DB_USERNAME:order_svc}
+    password: ${DB_PASSWORD:order_svc}
+
+  jpa:
+    hibernate:
+      ddl-auto: validate      # Hibernate chỉ KIỂM TRA schema khớp entity; Flyway mới là người tạo/sửa schema
+    open-in-view: false       # không giữ DB connection suốt HTTP request (anti-pattern mặc định của Spring)
+
+  flyway:
+    enabled: true             # chạy migration trong src/main/resources/db/migration khi khởi động
+
+  kafka:
+    bootstrap-servers: localhost:9092          # app trên host; trong docker network sẽ là kafka:19092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer   # value = JSON string (EventJson)
+      acks: all                                # chờ broker xác nhận đã ghi → không mất message
+      properties:
+        enable.idempotence: true               # producer retry không tạo bản ghi trùng
+        linger.ms: 5                           # gom batch 5ms → ít request hơn
+    consumer:
+      group-id: ${spring.application.name}     # group = tên service
+      auto-offset-reset: earliest              # group mới đọc từ đầu topic → không bỏ sót event cũ
+      enable-auto-commit: false                # Spring commit offset SAU khi listener xử lý xong
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record                         # commit sau MỖI record (dễ hiểu; batch thì nhanh hơn)
+      concurrency: 3                           # 3 thread consumer = 3 partition
+
+app:
+  chaos:
+    fail-after-publish: false   # true = mô phỏng dual-write lỗi (docs/labs/02). KHÔNG bật ngoài lab.
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true         # /actuator/health/liveness và /readiness (dùng cho Docker/K8s sau này)

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Parent POM của Mini-Shop (Maven multi-module).
+  - Kế thừa spring-boot-starter-parent → quản lý version của mọi dependency Spring/Kafka/Jackson/Testcontainers.
+  - packaging=pom: module này không sinh ra jar, chỉ chứa cấu hình chung.
+  - Các service sẽ được thêm vào <modules> từ Phase 1 trở đi.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.0</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.minishop</groupId>
+    <artifactId>mini-shop</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <packaging>pom</packaging>
+    <name>mini-shop</name>
+    <description>Mini-Shop: event-driven microservices with Spring Boot and Apache Kafka</description>
+
+    <properties>
+        <java.version>21</java.version>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <modules>
+        <module>common-events</module>   <!-- build trước: các service phụ thuộc vào nó -->
+        <module>order-service</module>
+        <module>inventory-service</module>
+        <!-- Phase 4: <module>notification-service</module>, <module>api-gateway</module> -->
+    </modules>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- Module nội bộ: các service dùng chung contract event, version theo parent -->
+            <dependency>
+                <groupId>com.minishop</groupId>
+                <artifactId>common-events</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+</project>

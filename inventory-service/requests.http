@@ -1,0 +1,17 @@
+### inventory-service — API chỉ đọc. Trừ kho chỉ xảy ra qua event OrderCreated.
+@base = http://localhost:8082
+
+### Danh sách sản phẩm + tồn kho
+GET {{base}}/api/products
+
+### Mechanical Keyboard (10)
+GET {{base}}/api/products/aaaaaaaa-0000-0000-0000-000000000001
+
+### Wireless Mouse (3)
+GET {{base}}/api/products/aaaaaaaa-0000-0000-0000-000000000002
+
+### 4K Monitor (0 — hết hàng)
+GET {{base}}/api/products/aaaaaaaa-0000-0000-0000-000000000003
+
+### Không tồn tại → 404 ProblemDetail
+GET {{base}}/api/products/bbbbbbbb-0000-0000-0000-000000000009
