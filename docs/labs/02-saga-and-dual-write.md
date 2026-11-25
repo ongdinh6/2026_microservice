@@ -1,5 +1,7 @@
 # Lab 02 — Saga qua Kafka & vấn đề Dual-Write (Phase 2)
 
+> ⚠️ Lab này cần **code Phase 2** để thấy lỗi: `git switch master` (hoặc commit Phase 2) trước khi làm. Trên code Phase 3 các thí nghiệm 4 và 5 sẽ cho kết quả **đã được sửa** — xem [Lab 03](03-reliability.md).
+
 > Thời gian: ~45 phút. Thí nghiệm **1 và 4** đã được chạy thật trên máy này (2026-11-24) — số liệu/log trích từ lần chạy đó.
 > Thí nghiệm 2, 3, 5 là kết quả **dự đoán** theo lý thuyết — bạn tự chạy và đối chiếu.
 > Mục tiêu: **thấy tận mắt** saga chạy, Kafka giữ message khi service chết, consumer group chia tải —

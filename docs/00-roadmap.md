@@ -67,18 +67,26 @@ Làm **tuần tự** từng phase. Mỗi phase kết thúc bằng một thứ **
 - **Cùng key + cùng số partition ⇒ cùng số partition ở mọi topic:** đơn ở `order.events-2` thì phản hồi ở `inventory.events-2`.
 - **Event cho đơn không tồn tại → log & bỏ qua**, không ném exception (retry không làm đơn xuất hiện, chỉ chặn partition).
 
-## Phase 3 — Độ tin cậy (Reliability) ⭐ phase quan trọng nhất
-- [ ] **Transactional Outbox** trong order-service & inventory-service (xem [03-patterns.md](03-patterns.md#2-transactional-outbox))
-- [ ] **Idempotent Consumer** với bảng `processed_events` (xem [03-patterns.md](03-patterns.md#3-idempotent-consumer))
-- [ ] **Retry + Dead Letter Topic**: `DefaultErrorHandler` + `DeadLetterPublishingRecoverer`
-- [ ] `ErrorHandlingDeserializer` — message rác (poison pill) không làm chết consumer
-- [ ] Optimistic locking (`@Version`) trên `Product` để tránh oversell khi concurrent
-- [ ] Integration test end-to-end bằng Testcontainers (Kafka + Postgres) + Awaitility
+## Phase 3 — Độ tin cậy (Reliability) ⭐ phase quan trọng nhất ✅ code (2026-11-25, nhánh `feature/p3-reliability`)
+- [x] **Transactional Outbox** trong order-service & inventory-service: `messaging/outbox/` (`OutboxWriter` MANDATORY tx, `OutboxRelay` @Scheduled + `FOR UPDATE SKIP LOCKED`, cleanup SENT > 7 ngày). Port `OrderEventPublisher`/`InventoryEventPublisher` đổi implementation → use case không phải sửa
+- [x] **Idempotent Consumer**: `application/idempotency/ProcessedEvents` — `INSERT … ON CONFLICT DO NOTHING` trong transaction của use case
+- [x] **Retry + Dead Letter Topic**: `DefaultErrorHandler` (3 retry: 0.5s/1s/2s) + `DeadLetterPublishingRecoverer` → `<topic>.DLT` (3 partitions, retention 14 ngày)
+- [x] Poison pill: thay cho `ErrorHandlingDeserializer` (ADR-0005 dùng StringDeserializer) → `EventDecodingException` đăng ký **not-retryable** → DLT ngay
+- [x] Optimistic locking `@Version` trên `Product` (Flyway V4)
+- [x] Producer `max.block.ms=5000` — khi Kafka chết, relay báo lỗi sau 5s thay vì treo 60s giữ khóa outbox
+- [~] Integration test: viết xong (order 7 IT saga, inventory 6 IT gồm duplicate/DLT/concurrency) — ⚠️ **chưa chạy được** vì Docker Desktop tắt (SKIPPED). Bạn chạy `./mvnw verify` khi mở Docker Desktop
 
-**Thí nghiệm bắt buộc:**
-- [ ] Gửi lại cùng 1 event 2 lần → stock chỉ giảm 1 lần
-- [ ] Gửi message JSON hỏng vào topic → vào `.DLT`, consumer vẫn chạy tiếp
-- [ ] Lặp lại thí nghiệm "kill giữa chừng" của Phase 2 → event **không mất**
+**Thí nghiệm bắt buộc** — đã chạy thật trên stack WSL (2026-11-25), chi tiết ở [Lab 03](labs/03-reliability.md):
+- [x] Gửi lại cùng 1 `OrderCreated` (cùng eventId) → kho **không đổi** (2 → 2), log `Duplicate … skip`
+- [x] Gửi chuỗi không phải JSON → `order.events.DLT` với header `kafka_dlt-exception-cause-fqcn=EventDecodingException`, lag = 0
+- [x] Tắt Kafka → POST vẫn `202`, outbox `NEW attempts=3` → bật Kafka → đơn `CONFIRMED` (event **không mất**)
+- [x] Chaos "event ma" của Lab 02 trên code mới → HTTP 500, **orders/outbox/kho đều không đổi**
+
+**Bài học rút ra ở Phase 3:**
+- **`KafkaTemplate.send()` có thể BLOCK** (chờ metadata, `max.block.ms` mặc định 60s) — không phải lúc nào cũng "bất đồng bộ ngay". Trong relay, điều đó = giữ khóa DB 60s mà không ghi nhận lỗi.
+- **Outbox = at-least-once**, không phải exactly-once → idempotent consumer là bắt buộc, không phải tùy chọn.
+- **Port/Adapter trả công:** chuyển từ Kafka trực tiếp sang Outbox chỉ đổi 1 class implementation; `OrderService.create()` giữ nguyên lời gọi `events.publish(...)`.
+- **Health `DOWN` lúc vừa khởi động** là bình thường (chưa ready) — script kiểm tra phải chờ `UP`, không lấy phản hồi đầu tiên.
 
 ## Phase 4 — notification-service + API Gateway
 - [ ] notification-service nghe `order.events`, chỉ xử lý `OrderConfirmed` & `OrderCancelled`, bỏ qua loại khác

@@ -3,6 +3,7 @@ package com.minishop.order;
 import com.minishop.events.EventEnvelope;
 import com.minishop.events.EventJson;
 import com.minishop.events.Topics;
+import com.minishop.events.inventory.InventoryEvent;
 import com.minishop.events.inventory.InventoryRejected;
 import com.minishop.events.inventory.InventoryReserved;
 import com.minishop.events.order.OrderCancelled;
@@ -20,7 +21,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
 
@@ -28,11 +31,12 @@ import java.time.Duration;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 /**
  * Saga phía order-service với Kafka + Postgres thật:
- * order-service publish OrderCreated → (test đóng vai inventory-service) → order-service cập nhật trạng thái.
+ * order-service ghi outbox → relay publish → (test đóng vai inventory-service) → order-service cập nhật trạng thái.
  */
 @SpringBootTest
 @Import({TestcontainersConfiguration.class, KafkaTestcontainersConfiguration.class})
@@ -43,6 +47,8 @@ class OrderSagaIntegrationTest {
     @Autowired OrderRepository orders;
     @Autowired KafkaTemplate<String, String> kafka;
     @Autowired KafkaContainer kafkaContainer;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired TransactionTemplate tx;
 
     KafkaTestConsumer orderEvents;
 
@@ -98,25 +104,91 @@ class OrderSagaIntegrationTest {
         assertThat(((OrderCancelled) EventJson.readOrderEvent(cancelled.value()).payload()).reason()).isEqualTo("OUT_OF_STOCK");
     }
 
-    /** Event TRÙNG: state machine bỏ qua lần 2 → chỉ có 1 OrderConfirmed. (Phase 3 thêm idempotency tổng quát.) */
+    /**
+     * Event TRÙNG thật sự (cùng eventId — ví dụ outbox gửi lại sau crash): processed_events chặn lần 2.
+     * Kết quả: đúng 1 dòng processed_events và đúng 1 OrderConfirmed.
+     */
     @Test
-    void duplicateInventoryReservedIsIgnored() {
+    void duplicateInventoryEventIsProcessedOnce() {
         Order order = orderService.create(new CreateOrderCommand(UUID.randomUUID(), UUID.randomUUID(), 1));
         String key = order.getId().toString();
-        var reserved = new InventoryReserved(order.getId(), order.getProductId(), 1);
+        var sameEnvelope = EventEnvelope.<InventoryEvent>of(key, new InventoryReserved(order.getId(), order.getProductId(), 1));
 
-        sendInventoryEvent(key, reserved);
+        sendEnvelope(key, sameEnvelope);
+        sendEnvelope(key, sameEnvelope);
+
         awaitStatus(order.getId(), OrderStatus.CONFIRMED);
-        sendInventoryEvent(key, reserved);
-
-        await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(5)).untilAsserted(() ->
-                assertThat(orderEvents.receivedWithKey(key))
-                        .filteredOn(r -> EventJson.readOrderEvent(r.value()).eventType().equals("OrderConfirmed"))
-                        .hasSize(1));
+        await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(6)).untilAsserted(() -> {
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM processed_events WHERE event_id = ?",
+                    Integer.class, sameEnvelope.eventId())).isEqualTo(1);
+            assertThat(orderEvents.receivedWithKey(key))
+                    .filteredOn(r -> EventJson.readOrderEvent(r.value()).eventType().equals("OrderConfirmed"))
+                    .hasSize(1);
+        });
     }
 
-    private void sendInventoryEvent(String key, com.minishop.events.inventory.InventoryEvent event) {
-        kafka.send(Topics.INVENTORY_EVENTS, key, EventJson.write(EventEnvelope.of(key, event)));
+    /**
+     * Bài học Lab 02 — "event ma" — KHÔNG còn xảy ra: lỗi sau khi publish → rollback xóa CẢ đơn LẪN dòng outbox
+     * → không có gì được gửi lên Kafka.
+     */
+    @Test
+    void failureAfterPublishLeavesNoOrderAndNoEvent() {
+        var holder = new java.util.concurrent.atomic.AtomicReference<UUID>();
+
+        assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
+            Order order = orderService.create(new CreateOrderCommand(UUID.randomUUID(), UUID.randomUUID(), 5));
+            holder.set(order.getId());
+            throw new IllegalStateException("simulated failure after publish");
+        })).hasMessageContaining("simulated failure");
+
+        UUID ghostId = holder.get();
+        assertThat(orders.findById(ghostId)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_events WHERE aggregate_id = ?",
+                Integer.class, ghostId.toString())).isZero();
+        await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(4)).untilAsserted(() ->
+                assertThat(orderEvents.receivedWithKey(ghostId.toString())).isEmpty());
+    }
+
+    /** Outbox: sau khi relay gửi thành công, dòng outbox chuyển SENT. */
+    @Test
+    void outboxRowsBecomeSentAfterRelay() {
+        Order order = orderService.create(new CreateOrderCommand(UUID.randomUUID(), UUID.randomUUID(), 1));
+
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() ->
+                assertThat(jdbc.queryForObject("SELECT status FROM outbox_events WHERE aggregate_id = ?",
+                        String.class, order.getId().toString())).isEqualTo("SENT"));
+    }
+
+    /** Message hỏng → DLT ngay (không retry), consumer vẫn xử lý tiếp message sau. */
+    @Test
+    void malformedMessageGoesToDltAndConsumerKeepsWorking() {
+        String poisonKey = "poison-" + UUID.randomUUID();
+        try (var dlt = new KafkaTestConsumer(kafkaContainer.getBootstrapServers(), Topics.INVENTORY_EVENTS + ".DLT")) {
+            kafka.send(Topics.INVENTORY_EVENTS, poisonKey, "{ this is not json");
+
+            var dead = dlt.awaitRecord(r -> poisonKey.equals(r.key()));
+            assertThat(dead.value()).isEqualTo("{ this is not json");
+            // Spring ghi lý do vào header kafka_dlt-exception-* (fqcn, cause-fqcn, message, stacktrace)
+            String dltInfo = java.util.stream.StreamSupport.stream(dead.headers().spliterator(), false)
+                    .filter(h -> h.key().startsWith("kafka_dlt-exception"))
+                    .map(h -> new String(h.value()))
+                    .collect(java.util.stream.Collectors.joining(" | "));
+            assertThat(dltInfo).contains("EventDecodingException");
+        }
+
+        // Partition không bị chặn: message hợp lệ tiếp theo vẫn được xử lý
+        Order order = orderService.create(new CreateOrderCommand(UUID.randomUUID(), UUID.randomUUID(), 1));
+        sendEnvelope(order.getId().toString(),
+                EventEnvelope.of(order.getId().toString(), new InventoryReserved(order.getId(), order.getProductId(), 1)));
+        awaitStatus(order.getId(), OrderStatus.CONFIRMED);
+    }
+
+    private void sendInventoryEvent(String key, InventoryEvent event) {
+        sendEnvelope(key, EventEnvelope.of(key, event));
+    }
+
+    private void sendEnvelope(String key, EventEnvelope<? extends InventoryEvent> envelope) {
+        kafka.send(Topics.INVENTORY_EVENTS, key, EventJson.write(envelope));
     }
 
     private void awaitStatus(UUID orderId, OrderStatus expected) {

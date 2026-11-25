@@ -24,6 +24,7 @@ spring:
       properties:
         enable.idempotence: true
         linger.ms: 5
+        max.block.ms: 5000                     # Kafka chết: send() báo lỗi sau 5s thay vì treo 60s (mặc định) giữ khóa outbox
     consumer:
       group-id: ${spring.application.name}     # "inventory-service"
       auto-offset-reset: earliest
@@ -33,6 +34,12 @@ spring:
     listener:
       ack-mode: record
       concurrency: 3
+
+app:
+  outbox:
+    poll-interval-ms: 500
+    batch-size: 100
+    cleanup-cron: "0 0 3 * * *"
 
 management:
   endpoints:

@@ -11,7 +11,7 @@ Tổng hợp những điều **phải nắm chắc**. Mỗi ý là một lỗi m
 5. **Database per service.** Không JOIN, không đọc DB của service khác.
 6. **Event là quá khứ, là sự thật, bất biến.** `OrderCreated`, không phải `CreateOrder`. Đã publish thì không sửa.
 7. **Chỉ thêm field, không xóa/đổi tên field** trong event. Cần đổi → event mới hoặc version mới.
-8. **Luôn có `ErrorHandlingDeserializer` + DLT.** Một message hỏng không được làm chết cả consumer.
+8. **Luôn có DLT + phân loại lỗi tạm thời/vĩnh viễn.** Một message hỏng không được làm chết cả consumer (dự án dùng StringDeserializer + `EventDecodingException` not-retryable; nếu dùng JSON deserializer của Spring thì cần `ErrorHandlingDeserializer`).
 9. **API trả 202 + PENDING** cho luồng bất đồng bộ. Không giả vờ đồng bộ.
 10. **Deploy consumer trước producer** khi thêm event type mới.
 
@@ -23,7 +23,7 @@ Tổng hợp những điều **phải nắm chắc**. Mỗi ý là một lỗi m
 | Lưu DB OK, gửi Kafka lỗi | Transactional Outbox + polling publisher | [03 §2](03-patterns.md#2-transactional-outbox) |
 | Message trùng | Idempotent consumer (`processed_events`) | [03 §3](03-patterns.md#3-idempotent-consumer) |
 | Lỗi tạm thời | Retry với exponential backoff | [03 §4](03-patterns.md#4-retry--dead-letter-topic-dlt) |
-| Message độc (poison pill) | ErrorHandlingDeserializer + DLT | [03 §4](03-patterns.md#4-retry--dead-letter-topic-dlt) |
+| Message độc (poison pill) | Lỗi not-retryable + DLT | [03 §4](03-patterns.md#4-retry--dead-letter-topic-dlt) |
 | Event đến sai thứ tự / trễ | Key theo aggregate + state machine bỏ qua chuyển không hợp lệ | [03 §1](03-patterns.md#1-saga--choreography) |
 | Oversell khi concurrent | `@Version` optimistic locking + retry | [03 §8](03-patterns.md#8-optimistic-locking) |
 | Nhiều instance outbox gửi trùng | `SELECT ... FOR UPDATE SKIP LOCKED` | [03 §2](03-patterns.md#2-transactional-outbox) |
@@ -50,6 +50,15 @@ Tổng hợp những điều **phải nắm chắc**. Mỗi ý là một lỗi m
 | Dùng `Thread.sleep` trong test async | Test chập chờn (flaky) | Awaitility |
 | Share entity/DTO nghiệp vụ qua module chung | Distributed monolith | `common-events` chỉ chứa **event contract** |
 | Listener ném exception cho event không quan tâm | Event vào DLT vô lý | `default ->` log DEBUG và return |
+
+### Bẫy đã gặp thật trong dự án
+| Bẫy | Phase | Bài học |
+|---|---|---|
+| Type erasure làm JSON mất `"type"` | 2 | Ghi generic bằng `writerFor(TypeReference)`; test contract bắt được |
+| Port 5432 bị Postgres Windows chiếm | 1 | Lỗi kết nối → kiểm tra *ai đang giữ port* |
+| `KafkaTemplate.send()` treo 60s khi Kafka chết | 3 | Đặt `max.block.ms`; "async" không có nghĩa là không bao giờ block |
+| Event ma do dual-write | 2→3 | Outbox: ghi 1 nơi (DB), chuyển sang Kafka sau |
+| Message trùng trừ kho 2 lần | 2→3 | `processed_events` trong cùng transaction |
 
 ## 📌 Câu hỏi tự kiểm tra (trả lời được = hiểu dự án)
 

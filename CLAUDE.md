@@ -46,7 +46,7 @@ docker compose down -v                            # reset all data
 3. **Kafka key = aggregate id** (`orderId`), including on `inventory.events`.
 4. **Database per service**: never read/write another service's DB; no synchronous REST between services in the business flow.
 5. **Events**: past tense (`OrderCreated`), immutable, **additive-only** changes. Logical type name via `@JsonTypeInfo`. Kafka values are JSON **strings** encoded/decoded with `common-events` `EventJson` (ADR-0005) — no Spring Kafka JSON serializer/type headers. Always write envelopes with the full generic type (type erasure drops `"type"`).
-6. **Error handling** (Phase 3): `DefaultErrorHandler` (exponential backoff, 3 retries) + `DeadLetterPublishingRecoverer` → `<topic>.DLT`. Permanent errors (`EventJson.EventDecodingException`, invalid state) registered as not-retryable.
+6. **Error handling**: `DefaultErrorHandler` (exponential backoff 0.5s×2, 3 retries) + `DeadLetterPublishingRecoverer` with explicit resolver → `<topic>.DLT` same partition. Permanent errors (`EventJson.EventDecodingException`, `IllegalArgumentException`, `NullPointerException`) are not-retryable. Optimistic-lock failures stay retryable. Producer `max.block.ms=5000`.
 7. Listeners are thin; unknown event types → log DEBUG and return; invalid state transitions → log WARN and skip.
 8. Schema via **Flyway**, `ddl-auto=validate`. IDs are `UUID`. Async create endpoints return **202 + PENDING**.
 9. Topics declared explicitly (`NewTopic`, 3 partitions, DLT same count); broker auto-create is off. Listener `concurrency ≤ partitions`.
@@ -58,7 +58,10 @@ docker compose down -v                            # reset all data
 - Spring Cloud Gateway: property prefix `spring.cloud.gateway.server.webflux.*` (verify for 2026.0).
 
 ## Current state (update when a phase ends)
-- Done: Phase 0, 1, 2 (code). Modules: `common-events`, `order-service` (8081), `inventory-service` (8082). Phase 2 is **deliberately naive**: direct `KafkaTemplate` publish inside `@Transactional` (dual-write), no idempotency, no DLT, no `@Version` on `Product`. `app.chaos.fail-after-publish` exists only for Lab 02 — remove it in Phase 3.
+- Done: Phase 0, 1, 2, 3 (Phase 3 on branch `feature/p3-reliability`; `master` holds the Phase 0–2 baseline). Modules: `common-events`, `order-service` (8081), `inventory-service` (8082).
+- Phase 3 building blocks (copy per service, intentionally not a shared lib): `messaging/outbox/` (OutboxWriter MANDATORY tx, OutboxRelay @Scheduled + SKIP LOCKED), `application/idempotency/ProcessedEvents` (INSERT ON CONFLICT DO NOTHING), `messaging/KafkaConfig` (topics + DLT + DefaultErrorHandler), `Product.@Version`. Use cases call ports (`OrderEventPublisher`/`InventoryEventPublisher`), never Kafka.
+- `app.chaos.fail-after-publish` is kept on purpose for Labs 02/03 (before/after comparison) — never enable outside labs.
+- Phase 3 integration tests were written but NOT yet run (Docker Desktop was closed) — next session with Docker Desktop: run `./mvnw verify` and fix anything red before Phase 4.
 - Seed products (inventorydb, Flyway V2): `aaaaaaaa-0000-0000-0000-000000000001` Keyboard 10, `...0002` Mouse 3, `...0003` Monitor 0.
 - Integration tests (Testcontainers) need **Docker Desktop running**; when it is closed they are SKIPPED (not failed) — always report skipped counts honestly.
 

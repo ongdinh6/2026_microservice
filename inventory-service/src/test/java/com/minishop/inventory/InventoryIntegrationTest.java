@@ -20,7 +20,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -86,13 +88,11 @@ class InventoryIntegrationTest {
     }
 
     /**
-     * ⚠️ KNOWN ISSUE — PHASE 2: consumer CHƯA idempotent.
-     * Cùng 1 OrderCreated (cùng eventId) đến 2 lần → kho bị trừ 2 LẦN (10 → 6 thay vì 8).
-     * Trong thực tế điều này xảy ra khi rebalance / consumer crash trước khi commit offset (Lab 01, B5).
-     * PHASE 3: thêm bảng processed_events → sửa test này thành "trừ đúng 1 lần".
+     * PHASE 2 (known issue): cùng 1 OrderCreated đến 2 lần → trừ kho 2 lần (10 → 6).
+     * PHASE 3 (đã sửa): processed_events chặn lần 2 → trừ ĐÚNG 1 lần (10 → 8), chỉ 1 InventoryReserved.
      */
     @Test
-    void knownIssuePhase2_duplicateOrderCreatedReservesTwice() {
+    void duplicateOrderCreatedReservesOnlyOnce() {
         Product product = products.save(Product.create("Keyboard", 10));
         OrderCreated order = newOrder(product.getId(), 2);
         EventEnvelope<OrderCreated> sameEnvelope = EventEnvelope.of(order.orderId().toString(), order);
@@ -100,7 +100,43 @@ class InventoryIntegrationTest {
         kafka.send(Topics.ORDER_EVENTS, sameEnvelope.aggregateId(), EventJson.write(sameEnvelope));
         kafka.send(Topics.ORDER_EVENTS, sameEnvelope.aggregateId(), EventJson.write(sameEnvelope));
 
-        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(stockOf(product)).isEqualTo(6));
+        awaitResult(order.orderId());
+        await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(6)).untilAsserted(() -> {
+            assertThat(stockOf(product)).isEqualTo(8);
+            assertThat(inventoryEvents.receivedWithKey(order.orderId().toString())).hasSize(1);
+        });
+    }
+
+    /**
+     * Nhiều đơn KHÁC nhau cho CÙNG 1 sản phẩm → rơi vào 3 partition → 3 thread trừ kho song song.
+     * Không có @Version: lost update → tồn kho cuối > 100 - 12 (bán "lố" mà kho không giảm đủ).
+     * Có @Version: xung đột → OptimisticLockException → retry → kết quả chính xác.
+     */
+    @Test
+    void concurrentOrdersForSameProductNeverLoseUpdates() {
+        Product product = products.save(Product.create("Hot item", 100));
+        List<OrderCreated> orders = IntStream.range(0, 12).mapToObj(i -> newOrder(product.getId(), 1)).toList();
+
+        orders.forEach(this::sendOrderCreated);
+
+        await().atMost(Duration.ofSeconds(45)).untilAsserted(() ->
+                assertThat(stockOf(product)).isEqualTo(100 - orders.size()));
+        orders.forEach(o -> assertThat(awaitResult(o.orderId())).isInstanceOf(InventoryReserved.class));
+    }
+
+    /** Message hỏng → order.events.DLT (không retry), consumer vẫn xử lý message sau. */
+    @Test
+    void malformedMessageGoesToDltAndConsumerKeepsWorking() {
+        String poisonKey = "poison-" + UUID.randomUUID();
+        try (var dlt = new KafkaTestConsumer(kafkaContainer.getBootstrapServers(), Topics.ORDER_EVENTS + ".DLT")) {
+            kafka.send(Topics.ORDER_EVENTS, poisonKey, "not-json-at-all");
+            assertThat(dlt.awaitRecord(r -> poisonKey.equals(r.key())).value()).isEqualTo("not-json-at-all");
+        }
+
+        Product product = products.save(Product.create("Keyboard", 5));
+        OrderCreated order = newOrder(product.getId(), 1);
+        sendOrderCreated(order);
+        assertThat(awaitResult(order.orderId())).isInstanceOf(InventoryReserved.class);
     }
 
     private static OrderCreated newOrder(UUID productId, int quantity) {

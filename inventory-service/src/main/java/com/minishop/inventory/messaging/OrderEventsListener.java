@@ -32,11 +32,11 @@ class OrderEventsListener {
     @KafkaListener(topics = Topics.ORDER_EVENTS)
     void on(ConsumerRecord<String, String> record) {
         EventEnvelope<OrderEvent> envelope = EventJson.readOrderEvent(record.value());
-        log.info("Received {} key={} partition={} offset={}",
-                envelope.eventType(), record.key(), record.partition(), record.offset());
+        log.info("Received {} eventId={} key={} partition={} offset={}",
+                envelope.eventType(), envelope.eventId(), record.key(), record.partition(), record.offset());
 
         switch (envelope.payload()) {
-            case OrderCreated e -> inventoryService.reserve(e);
+            case OrderCreated e -> inventoryService.reserve(envelope.eventId(), e);
             // Không quan tâm → bỏ qua (DEBUG), KHÔNG ném exception.
             // Phase 6: OrderCancelled sau khi đã reserve → hoàn kho (compensation).
             case OrderConfirmed e -> log.debug("Ignore OrderConfirmed orderId={}", e.orderId());

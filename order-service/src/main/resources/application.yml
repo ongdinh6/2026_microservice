@@ -28,6 +28,7 @@ spring:
       properties:
         enable.idempotence: true               # producer retry không tạo bản ghi trùng
         linger.ms: 5                           # gom batch 5ms → ít request hơn
+        max.block.ms: 5000                     # Kafka chết: send() báo lỗi sau 5s thay vì treo 60s (mặc định) giữ khóa outbox
     consumer:
       group-id: ${spring.application.name}     # group = tên service
       auto-offset-reset: earliest              # group mới đọc từ đầu topic → không bỏ sót event cũ
@@ -39,8 +40,12 @@ spring:
       concurrency: 3                           # 3 thread consumer = 3 partition
 
 app:
+  outbox:
+    poll-interval-ms: 500       # OutboxRelay quét bảng outbox mỗi 0.5s (độ trễ tối đa thêm vào luồng)
+    batch-size: 100
+    cleanup-cron: "0 0 3 * * *" # 3h sáng hằng ngày xóa dòng SENT > 7 ngày
   chaos:
-    fail-after-publish: false   # true = mô phỏng dual-write lỗi (docs/labs/02). KHÔNG bật ngoài lab.
+    fail-after-publish: false   # true = ném lỗi sau khi "publish" (Lab 02/03). KHÔNG bật ngoài lab.
 
 management:
   endpoints:

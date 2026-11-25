@@ -62,6 +62,8 @@ public boolean confirm() {
 
 ## 2. Transactional Outbox
 
+> 📍 **Hiện thực thật trong dự án (Phase 3):** `order-service/.../messaging/outbox/` và `inventory-service/.../messaging/outbox/` (`OutboxWriter`, `OutboxRelay`, `OutboxRepository`). Khác snippet bên dưới: cột `payload` là **TEXT** (giữ nguyên từng byte JSON sẽ gửi; JSONB sẽ sắp xếp lại key/khoảng trắng), use case gọi port `OrderEventPublisher` thay vì `OutboxWriter` trực tiếp, và producer đặt `max.block.ms=5000`. Kiểm chứng: [Lab 03](labs/03-reliability.md).
+
 **Vấn đề — Dual write:**
 ```java
 @Transactional
@@ -169,6 +171,8 @@ List<OutboxEvent> lockNextBatch(@Param("limit") int limit);
 
 ## 3. Idempotent Consumer
 
+> 📍 **Hiện thực thật trong dự án (Phase 3):** `application/idempotency/ProcessedEvents.markProcessed(eventId)` dùng `INSERT … ON CONFLICT (event_id) DO NOTHING` và trả về `true` nếu là lần đầu — **không** dùng `existsById` + `save` như snippet bên dưới (2 câu lệnh, phụ thuộc vào exception khi trùng). Gọi đầu tiên trong use case, cùng transaction.
+
 **Vấn đề:** Cùng 1 event có thể đến nhiều lần (outbox gửi lại, rebalance, retry). Không chống trùng → giảm stock 2 lần.
 
 **Giải pháp:** Lưu `eventId` đã xử lý vào bảng `processed_events` **trong cùng transaction** với thay đổi nghiệp vụ. Primary key đảm bảo không xử lý 2 lần.
@@ -221,6 +225,8 @@ public class InventoryService {
 ---
 
 ## 4. Retry + Dead Letter Topic (DLT)
+
+> 📍 **Hiện thực thật trong dự án (Phase 3):** `messaging/KafkaConfig.kafkaErrorHandler` ở mỗi service; DLT resolver tường minh `<topic>.DLT` cùng partition. Vì value dùng `StringDeserializer` (ADR-0005), **không** cần `ErrorHandlingDeserializer`: JSON hỏng gây `EventJson.EventDecodingException` **trong listener**, được đăng ký not-retryable → DLT ngay.
 
 **Vấn đề:**
 - Lỗi **tạm thời** (DB timeout, deadlock) → nên retry.
@@ -323,6 +329,8 @@ spring.cloud.gateway.server.webflux.routes:   # Spring Cloud 2025.x; bản cũ: 
 Gateway **không** chứa business logic. Chỉ: routing, CORS, auth, rate-limit, correlation-id.
 
 ## 8. Optimistic Locking
+
+> 📍 **Hiện thực thật trong dự án (Phase 3):** `Product.version` (Flyway V4 của inventory). Test `InventoryIntegrationTest.concurrentOrdersForSameProductNeverLoseUpdates`.
 
 2 instance inventory-service cùng giảm stock của 1 product (khác orderId → khác partition → chạy song song):
 ```java

@@ -4,6 +4,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -11,9 +12,8 @@ import java.util.UUID;
 /**
  * Sản phẩm + số lượng còn có thể bán.
  *
- * <p>⚠️ PHASE 2: chưa có {@code @Version} (optimistic locking). Listener chạy 3 thread song song;
- * 2 đơn KHÁC nhau (khác partition) cùng mua 1 sản phẩm cùng lúc có thể "lost update" → bán quá số lượng.
- * Phase 3 sửa.
+ * <p>Listener chạy 3 thread song song: 2 đơn KHÁC nhau (khác partition) có thể cùng trừ kho 1 sản phẩm cùng lúc.
+ * Không khóa → "lost update" (cả 2 đọc 10, cả 2 ghi 9 → mất 1 lần trừ). {@code @Version} chặn điều đó.
  */
 @Entity
 @Table(name = "products")
@@ -27,6 +27,10 @@ public class Product {
 
     @Column(nullable = false)
     private int availableQuantity;
+
+    /** Optimistic locking (Phase 3). Wrapper Long: null = entity mới → Spring Data persist() thay vì merge(). */
+    @Version
+    private Long version;
 
     protected Product() {
     }
@@ -63,4 +67,5 @@ public class Product {
     public UUID getId() { return id; }
     public String getName() { return name; }
     public int getAvailableQuantity() { return availableQuantity; }
+    public Long getVersion() { return version; }
 }

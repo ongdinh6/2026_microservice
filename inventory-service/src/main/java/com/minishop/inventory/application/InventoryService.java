@@ -3,6 +3,7 @@ package com.minishop.inventory.application;
 import com.minishop.events.inventory.InventoryRejected;
 import com.minishop.events.inventory.InventoryReserved;
 import com.minishop.events.order.OrderCreated;
+import com.minishop.inventory.application.idempotency.ProcessedEvents;
 import com.minishop.inventory.domain.Product;
 import com.minishop.inventory.domain.ProductRepository;
 import org.slf4j.Logger;
@@ -17,11 +18,13 @@ import java.util.UUID;
 /**
  * Use case của kho.
  *
- * <p>⚠️ PHASE 2 — còn 2 lỗ hổng sẽ sửa ở Phase 3:
+ * <p>PHASE 3 — trong MỘT transaction:
  * <ol>
- *   <li><b>Không idempotent:</b> cùng 1 OrderCreated đến 2 lần (rebalance, retry, outbox gửi lại) → TRỪ KHO 2 LẦN.</li>
- *   <li><b>Dual-write:</b> trừ kho trong DB + gửi Kafka không chung transaction.</li>
+ *   <li>Ghi nhận eventId vào processed_events (trùng → dừng): <b>idempotent</b>.</li>
+ *   <li>Trừ kho (có {@code @Version}): <b>không lost update</b>.</li>
+ *   <li>Ghi InventoryReserved/Rejected vào outbox: <b>không dual-write</b>.</li>
  * </ol>
+ * Lỗi ở bất kỳ bước nào → rollback CẢ BA → retry làm lại từ đầu, sạch sẽ.
  */
 @Service
 public class InventoryService {
@@ -30,15 +33,21 @@ public class InventoryService {
 
     private final ProductRepository products;
     private final InventoryEventPublisher events;
+    private final ProcessedEvents processedEvents;
 
-    public InventoryService(ProductRepository products, InventoryEventPublisher events) {
+    public InventoryService(ProductRepository products, InventoryEventPublisher events, ProcessedEvents processedEvents) {
         this.products = products;
         this.events = events;
+        this.processedEvents = processedEvents;
     }
 
     /** Saga bước 1: có đơn mới → thử giữ hàng → báo kết quả (Reserved / Rejected). */
     @Transactional
-    public void reserve(OrderCreated order) {
+    public void reserve(UUID eventId, OrderCreated order) {
+        if (!processedEvents.markProcessed(eventId)) {
+            log.info("Duplicate OrderCreated eventId={} orderId={} — skip (stock NOT reserved again)", eventId, order.orderId());
+            return;
+        }
         Optional<Product> found = products.findById(order.productId());
         if (found.isEmpty()) {
             log.info("Reject orderId={}: product {} not found", order.orderId(), order.productId());
