@@ -1,0 +1,47 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+
+  cloud:
+    gateway:
+      server:
+        webflux:                                   # prefix mới từ Spring Cloud 2025.0 (cũ: spring.cloud.gateway.*)
+          routes:
+            # Route = predicate (khi nào áp dụng) + uri (chuyển tới đâu) [+ filters (biến đổi gì)]
+            - id: order-service
+              uri: ${services.order.url}
+              predicates:
+                - Path=/api/orders/**, /api/orders
+            - id: inventory-service
+              uri: ${services.inventory.url}
+              predicates:
+                - Path=/api/products/**, /api/products
+            - id: notification-service
+              uri: ${services.notification.url}
+              predicates:
+                - Path=/api/notifications/**, /api/notifications
+          httpclient:
+            connect-timeout: 2000                  # ms: service chết → lỗi nhanh, không treo client
+            response-timeout: 10s
+
+# Địa chỉ các service. Không dùng service discovery (ADR-0004): URL tĩnh, đổi bằng biến môi trường khi chạy trong Docker,
+# ví dụ SERVICES_ORDER_URL=http://order-service:8081
+services:
+  order:
+    url: http://localhost:8081
+  inventory:
+    url: http://localhost:8082
+  notification:
+    url: http://localhost:8083
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway       # /actuator/gateway/routes — xem bảng route đang chạy
+  endpoint:
+    gateway:
+      access: read-only

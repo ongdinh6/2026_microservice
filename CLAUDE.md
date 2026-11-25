@@ -58,10 +58,11 @@ docker compose down -v                            # reset all data
 - Spring Cloud Gateway: property prefix `spring.cloud.gateway.server.webflux.*` (verify for 2026.0).
 
 ## Current state (update when a phase ends)
-- Done: Phase 0, 1, 2, 3 (Phase 3 on branch `feature/p3-reliability`; `master` holds the Phase 0–2 baseline). Modules: `common-events`, `order-service` (8081), `inventory-service` (8082).
+- Done: Phase 0–4. **One branch per phase, stacked** (user wants to diff phases): `master` = `feature/p0-p2-foundation` (Phase 0–2) → `feature/p3-reliability` → `feature/p4-notification-gateway`. Start Phase N from the Phase N-1 branch as `feature/p<N>-<desc>`; never merge into master unless the user asks. Modules: `common-events`, `order-service` (8081), `inventory-service` (8082), `notification-service` (8083), `api-gateway` (8080).
+- Gateway routes are pure YAML (`spring.cloud.gateway.server.webflux.routes`, verified in gateway 5.1.0 jar); backend URLs via `services.{order,inventory,notification}.url`.
 - Phase 3 building blocks (copy per service, intentionally not a shared lib): `messaging/outbox/` (OutboxWriter MANDATORY tx, OutboxRelay @Scheduled + SKIP LOCKED), `application/idempotency/ProcessedEvents` (INSERT ON CONFLICT DO NOTHING), `messaging/KafkaConfig` (topics + DLT + DefaultErrorHandler), `Product.@Version`. Use cases call ports (`OrderEventPublisher`/`InventoryEventPublisher`), never Kafka.
 - `app.chaos.fail-after-publish` is kept on purpose for Labs 02/03 (before/after comparison) — never enable outside labs.
-- Phase 3 integration tests were written but NOT yet run (Docker Desktop was closed) — next session with Docker Desktop: run `./mvnw verify` and fix anything red before Phase 4.
+- Phase 3 + Phase 4 integration tests (22) were written but NOT yet run (Docker Desktop closed every session) — when Docker Desktop is up: run `./mvnw verify` on the latest phase branch and fix anything red (fix on the phase branch where the bug was introduced if practical).
 - Seed products (inventorydb, Flyway V2): `aaaaaaaa-0000-0000-0000-000000000001` Keyboard 10, `...0002` Mouse 3, `...0003` Monitor 0.
 - Integration tests (Testcontainers) need **Docker Desktop running**; when it is closed they are SKIPPED (not failed) — always report skipped counts honestly.
 

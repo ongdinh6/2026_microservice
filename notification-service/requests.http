@@ -1,0 +1,11 @@
+### notification-service — API chỉ đọc. Thông báo được tạo từ event OrderConfirmed/OrderCancelled.
+@base = http://localhost:8083
+
+### 50 thông báo mới nhất
+GET {{base}}/api/notifications
+
+### Thông báo của 1 đơn
+GET {{base}}/api/notifications?orderId=00000000-0000-0000-0000-000000000000
+
+### Qua API Gateway (Phase 4)
+GET http://localhost:8080/api/notifications

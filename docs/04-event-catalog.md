@@ -9,7 +9,7 @@
 |---|---|---|---|---|---|
 | `order.events` | 3 | `orderId` | order-service | inventory-service, notification-service | 7 ngày |
 | `inventory.events` | 3 | `orderId` | inventory-service | order-service | 7 ngày |
-| `order.events.DLT` | 3 | giữ nguyên | (DeadLetterPublishingRecoverer) | — (xem bằng Kafka UI) | 14 ngày |
+| `order.events.DLT` | 3 | giữ nguyên | (DeadLetterPublishingRecoverer của **inventory-service và notification-service**) | — (xem bằng Kafka UI) | 14 ngày |
 | `inventory.events.DLT` | 3 | giữ nguyên | (DeadLetterPublishingRecoverer) | — | 14 ngày |
 
 **Quy ước tên topic:** `<aggregate>.events` (số nhiều, chữ thường, dấu chấm). DLT = `<topic>.DLT` (mặc định của Spring Kafka).
@@ -81,4 +81,5 @@ Consumers: **order-service** → CANCELLED.
 | Ngày | Thay đổi |
 |---|---|
 | 2026-11-23 | Khởi tạo catalog v1 |
+| 2026-11-25 | Phase 4: notification-service (group `notification-service`) consume `order.events`; `order.events.DLT` có 2 bên ghi — phân biệt bằng header `kafka_dlt-original-consumer-group`. Không đổi contract. |
 | 2026-11-24 | Phase 2: hiện thực toàn bộ 5 event v1 trong `common-events` (`com.minishop.events.order.*`, `com.minishop.events.inventory.*`). Value = chuỗi JSON qua `EventJson` (ADR-0005). |
