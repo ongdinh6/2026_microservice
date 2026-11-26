@@ -34,6 +34,9 @@ spring:
     listener:
       ack-mode: record
       concurrency: 3
+      observation-enabled: true                # Phase 5: span cho mỗi record nhận (trace qua Kafka header)
+    template:
+      observation-enabled: true                # Phase 5: span cho mỗi record gửi + gắn header traceparent/b3
 
 app:
   outbox:
@@ -42,6 +45,13 @@ app:
     cleanup-cron: "0 0 3 * * *"
 
 management:
+  # ===== Phase 5: Observability =====
+  tracing:
+    sampling:
+      probability: 1.0            # mặc định 0.1 (10%). Môi trường học: ghi lại MỌI request
+    export:
+      zipkin:
+        endpoint: http://localhost:9411/api/v2/spans   # Boot 4: management.tracing.export.zipkin.* (Boot 3: management.zipkin.tracing.*)
   endpoints:
     web:
       exposure:
@@ -50,3 +60,9 @@ management:
     health:
       probes:
         enabled: true
+
+logging:
+  pattern:
+    # Chèn vào MỌI dòng log: [cid=<correlationId> trace=<traceId>]. %X{key:-} = lấy từ MDC, không có thì để trống.
+    correlation: "[cid=%X{correlationId:-} trace=%X{traceId:-}] "
+  # Log JSON (cho máy đọc: ELK/Loki): chạy với --logging.structured.format.console=ecs — MDC tự thành field JSON.

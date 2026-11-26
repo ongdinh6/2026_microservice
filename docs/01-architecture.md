@@ -82,6 +82,7 @@ Hạ tầng (docker compose):
 |---|---|---|
 | Kafka (KRaft, 1 broker) | 9092 | Trong network docker: `kafka:19092` |
 | Kafka UI | 8090 | Xem topic, message, consumer group, lag |
+| Zipkin | 9411 | Phase 5: xem distributed trace (lưu trong bộ nhớ) |
 | PostgreSQL | **5433** (5432 bị Postgres cài trên Windows chiếm) | 1 container, **3 database riêng** (orderdb, inventorydb, notificationdb); trong docker network: `postgres:5432` |
 
 ## 5. Nguyên tắc kiến trúc (bắt buộc tuân thủ)

@@ -27,8 +27,16 @@ public record EventEnvelope<T>(
 ) {
     public static final int CURRENT_VERSION = 1;
 
-    /** Tạo envelope mới cho 1 sự kiện vừa xảy ra. */
+    /** Tạo envelope mới cho 1 sự kiện vừa xảy ra (không có correlationId). */
     public static <T> EventEnvelope<T> of(String aggregateId, T payload) {
+        return of(aggregateId, payload, null);
+    }
+
+    /**
+     * Tạo envelope mới, mang theo correlationId của luồng nghiệp vụ hiện tại (Phase 5).
+     * correlationId nằm TRONG event (không chỉ ở Kafka header) → đi qua được Outbox, nơi trace tự động bị đứt.
+     */
+    public static <T> EventEnvelope<T> of(String aggregateId, T payload, String correlationId) {
         Objects.requireNonNull(aggregateId, "aggregateId");
         Objects.requireNonNull(payload, "payload");
         return new EventEnvelope<>(
@@ -37,7 +45,7 @@ public record EventEnvelope<T>(
                 CURRENT_VERSION,
                 aggregateId,
                 Instant.now().truncatedTo(ChronoUnit.MICROS),
-                null,
+                correlationId,
                 payload);
     }
 }

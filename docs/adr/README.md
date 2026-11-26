@@ -9,6 +9,7 @@ ADR ghi lại **quyết định kiến trúc + lý do** tại thời điểm quy
 | [0003](0003-outbox-polling-publisher.md) | Outbox với polling publisher thay vì Debezium | Accepted |
 | [0004](0004-no-service-discovery.md) | Không dùng service discovery (Eureka) | Accepted |
 | [0005](0005-kafka-string-values-with-eventjson.md) | Kafka value là chuỗi JSON qua `EventJson` | Accepted |
+| [0006](0006-correlation-id-in-envelope.md) | Correlation ID trong envelope, tracing theo từng chặng | Accepted |
 
 Mẫu:
 ```markdown

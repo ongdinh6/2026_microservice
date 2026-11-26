@@ -28,4 +28,4 @@ docker compose up -d                 # Kafka + Kafka UI (:8090) + Postgres
 | [docs/06-workflows.md](docs/06-workflows.md) | Quy trình làm việc, docker compose, debug |
 | [docs/07-key-notes.md](docs/07-key-notes.md) | ⭐ Những điều phải nhớ |
 | [docs/adr/](docs/adr/) | Quyết định kiến trúc |
-| [docs/labs/](docs/labs/) | Bài thực hành (Lab 01: Kafka & Rebalance; Lab 02: Saga & Dual-write; Lab 03: Reliability; Lab 04: Pub/Sub & Gateway) |
+| [docs/labs/](docs/labs/) | Bài thực hành (Lab 01: Kafka & Rebalance; Lab 02: Saga & Dual-write; Lab 03: Reliability; Lab 04: Pub/Sub & Gateway; Lab 05: Observability) |

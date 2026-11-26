@@ -100,11 +100,22 @@ Làm **tuần tự** từng phase. Mỗi phase kết thúc bằng một thứ **
 - **Thêm consumer không chạm producer:** order-service không sửa dòng nào.
 - **DLT dùng chung giữa nhiều group:** phân biệt bằng header `kafka_dlt-original-consumer-group`.
 
-## Phase 5 — Observability
-- [ ] Actuator health + readiness/liveness
-- [ ] Correlation ID: gateway sinh `X-Correlation-Id` → truyền qua HTTP header → Kafka header → MDC log
-- [ ] Micrometer Tracing + Zipkin (bật `observation-enabled` cho KafkaTemplate & listener)
-- [ ] Structured log (JSON) có `traceId`, `orderId`
+## Phase 5 — Observability ✅ code (2026-11-26, nhánh `feature/p5-observability`)
+- [x] Actuator health + readiness/liveness (từ Phase 1)
+- [x] Correlation ID: gateway sinh/kiểm tra `X-Correlation-Id` → HTTP header → MDC → **`EventEnvelope.correlationId`** → outbox (`correlation_id`) → Kafka header → listener bind lại MDC — [ADR-0006](adr/0006-correlation-id-in-envelope.md)
+- [x] Micrometer Tracing (Brave) + Zipkin 3.6.1 (`spring-boot-starter-zipkin`, `management.tracing.export.zipkin.endpoint`, sampling 1.0, `spring.kafka.{listener,template}.observation-enabled`)
+- [x] Bỏ observation `@Scheduled` (`ObservationPredicate`) — hết trace rỗng của OutboxRelay
+- [x] Log: `logging.pattern.correlation` = `[cid=… trace=…]` mọi dòng; JSON ECS bằng `--logging.structured.format.console=ecs`
+- [x] Test: gateway 9/9 ✅ (thêm 3 test correlation), `CorrelationIdFilterTest` 3/3 ✅, `EventJsonTest` +1 ✅; IT `correlationIdTravelsThroughOutboxToKafka` — ⚠️ SKIPPED (Docker Desktop tắt)
+- [x] Chạy thật: 1 request → `cid=lab05-demo` ở cả 4 service; Zipkin: 1 saga = 4 trace — [Lab 05](labs/05-observability.md)
+- [ ] (Chưa làm) `orderId` thành field MDC riêng; MDC cho gateway reactive (`spring.reactor.context-propagation=auto`)
+
+**Bài học rút ra ở Phase 5:**
+- **Outbox cắt đứt trace tự động** (thread khác, thời điểm khác) → correlationId phải nằm **trong event**.
+- **Observability cũng tạo nhiễu:** `@Scheduled` 500ms → ~4 trace rỗng/giây. Lọc ở nguồn bằng `ObservationPredicate`.
+- **Boot 4 đổi tên property:** `management.tracing.export.zipkin.*` (Boot 3: `management.zipkin.tracing.*`). Đọc `spring-configuration-metadata.json` trong jar để chắc chắn.
+- **Kiểm tra bằng dữ liệu thật:** thiếu `traceparent` ở order.events chỉ lộ ra khi in header trên topic — script sửa YAML đã sót 1 file vì dòng có comment.
+- **MDC không tự đi theo code reactive** (gateway).
 
 ## Phase 6 — Đóng gói & mở rộng (tùy chọn)
 - [ ] Dockerfile cho mỗi service (multi-stage hoặc `spring-boot:build-image`)

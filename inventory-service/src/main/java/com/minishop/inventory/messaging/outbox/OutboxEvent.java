@@ -51,16 +51,21 @@ public class OutboxEvent {
 
     private Instant sentAt;
 
+    @Column(length = 64)
+    private String correlationId;
+
     protected OutboxEvent() {
     }
 
-    OutboxEvent(UUID id, String aggregateType, String aggregateId, String eventType, String topic, String payload) {
+    OutboxEvent(UUID id, String aggregateType, String aggregateId, String eventType, String topic, String payload,
+                String correlationId) {
         this.id = id;
         this.aggregateType = aggregateType;
         this.aggregateId = aggregateId;
         this.eventType = eventType;
         this.topic = topic;
         this.payload = payload;
+        this.correlationId = correlationId;
         this.status = Status.NEW;
         this.createdAt = now();
     }
@@ -91,4 +96,5 @@ public class OutboxEvent {
     public String getLastError() { return lastError; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getSentAt() { return sentAt; }
+    public String getCorrelationId() { return correlationId; }
 }

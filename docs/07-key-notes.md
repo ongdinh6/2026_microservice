@@ -59,6 +59,8 @@ Tổng hợp những điều **phải nắm chắc**. Mỗi ý là một lỗi m
 | `KafkaTemplate.send()` treo 60s khi Kafka chết | 3 | Đặt `max.block.ms`; "async" không có nghĩa là không bao giờ block |
 | Event ma do dual-write | 2→3 | Outbox: ghi 1 nơi (DB), chuyển sang Kafka sau |
 | Message trùng trừ kho 2 lần | 2→3 | `processed_events` trong cùng transaction |
+| Outbox làm đứt distributed trace | 5 | correlationId nằm trong event (ADR-0006) |
+| `@Scheduled` 500ms làm Zipkin ngập trace rỗng | 5 | `ObservationPredicate` bỏ qua scheduled task |
 | Group mới đọc lại 7 ngày lịch sử, gửi thông báo cho đơn cũ | 4 | `auto-offset-reset` chỉ áp dụng khi chưa có offset — chọn theo nghiệp vụ |
 
 ## 📌 Câu hỏi tự kiểm tra (trả lời được = hiểu dự án)

@@ -93,6 +93,40 @@ class GatewayRoutingTest {
                 .contains("order-service", "inventory-service", "notification-service");
     }
 
+    /** Không gửi header → gateway sinh UUID, gửi xuống service VÀ trả về client (cùng giá trị). */
+    @Test
+    void generatesCorrelationIdAndForwardsIt() throws Exception {
+        HttpResponse<String> res = get("/api/orders/1");
+
+        String returned = res.headers().firstValue("X-Correlation-Id").orElseThrow();
+        assertThat(returned).matches("[0-9a-f-]{36}");
+        assertThat(res.headers().firstValue("X-Seen-Correlation-Id")).contains(returned);
+        assertThat(res.headers().allValues("X-Correlation-Id")).hasSize(1);
+    }
+
+    /** Client tự gửi header hợp lệ → giữ nguyên (client tự truy vết được request của mình). */
+    @Test
+    void keepsValidClientCorrelationId() throws Exception {
+        HttpResponse<String> res = getWithHeader("/api/products", "my-trace-42");
+
+        assertThat(res.headers().firstValue("X-Correlation-Id")).contains("my-trace-42");
+        assertThat(res.headers().firstValue("X-Seen-Correlation-Id")).contains("my-trace-42");
+    }
+
+    /** Header độc hại (khoảng trắng, ký tự xuống dòng giả mạo log...) → bị thay bằng UUID mới. */
+    @Test
+    void replacesUnsafeClientCorrelationId() throws Exception {
+        HttpResponse<String> res = getWithHeader("/api/products", "evil value; DROP TABLE");
+
+        String seen = res.headers().firstValue("X-Seen-Correlation-Id").orElseThrow();
+        assertThat(seen).isNotEqualTo("evil value; DROP TABLE").matches("[0-9a-f-]{36}");
+    }
+
+    private HttpResponse<String> getWithHeader(String path, String correlationId) throws Exception {
+        return http.send(HttpRequest.newBuilder(URI.create(gateway + path)).header("X-Correlation-Id", correlationId)
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+    }
+
     private HttpResponse<String> get(String path) throws Exception {
         return http.send(HttpRequest.newBuilder(URI.create(gateway + path)).GET().build(), HttpResponse.BodyHandlers.ofString());
     }
@@ -106,6 +140,9 @@ class GatewayRoutingTest {
                 String reply = name + " " + exchange.getRequestMethod() + " " + exchange.getRequestURI()
                         + (body.isEmpty() ? "" : " " + body);
                 byte[] bytes = reply.getBytes(StandardCharsets.UTF_8);
+                // Cho test biết service phía sau NHẬN được correlationId nào
+                String cid = exchange.getRequestHeaders().getFirst("X-Correlation-Id");
+                exchange.getResponseHeaders().set("X-Seen-Correlation-Id", cid == null ? "<none>" : cid);
                 exchange.sendResponseHeaders(200, bytes.length);
                 exchange.getResponseBody().write(bytes);
                 exchange.close();

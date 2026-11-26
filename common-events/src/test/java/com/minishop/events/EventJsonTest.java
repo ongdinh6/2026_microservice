@@ -30,6 +30,16 @@ class EventJsonTest {
     }
 
     @Test
+    void correlationIdTravelsInsideTheEvent() {
+        var created = new OrderCreated(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), 1);
+
+        String json = EventJson.write(EventEnvelope.of(created.orderId().toString(), created, "cid-123"));
+
+        assertThat(json).contains("\"correlationId\":\"cid-123\"");
+        assertThat(EventJson.readOrderEvent(json).correlationId()).isEqualTo("cid-123");
+    }
+
+    @Test
     void inventoryEventRoundTrip() {
         var rejected = new InventoryRejected(UUID.randomUUID(), UUID.randomUUID(), InventoryRejected.OUT_OF_STOCK);
 

@@ -38,6 +38,9 @@ spring:
     listener:
       ack-mode: record                         # commit sau MỖI record (dễ hiểu; batch thì nhanh hơn)
       concurrency: 3                           # 3 thread consumer = 3 partition
+      observation-enabled: true                # Phase 5: span cho mỗi record nhận (trace qua Kafka header)
+    template:
+      observation-enabled: true                # Phase 5: span cho mỗi record gửi + gắn header traceparent
 
 app:
   outbox:
@@ -48,6 +51,13 @@ app:
     fail-after-publish: false   # true = ném lỗi sau khi "publish" (Lab 02/03). KHÔNG bật ngoài lab.
 
 management:
+  # ===== Phase 5: Observability =====
+  tracing:
+    sampling:
+      probability: 1.0            # mặc định 0.1 (10%). Môi trường học: ghi lại MỌI request
+    export:
+      zipkin:
+        endpoint: http://localhost:9411/api/v2/spans   # Boot 4: management.tracing.export.zipkin.* (Boot 3: management.zipkin.tracing.*)
   endpoints:
     web:
       exposure:
@@ -56,3 +66,9 @@ management:
     health:
       probes:
         enabled: true         # /actuator/health/liveness và /readiness (dùng cho Docker/K8s sau này)
+
+logging:
+  pattern:
+    # Chèn vào MỌI dòng log: [cid=<correlationId> trace=<traceId>]. %X{key:-} = lấy từ MDC, không có thì để trống.
+    correlation: "[cid=%X{correlationId:-} trace=%X{traceId:-}] "
+  # Log JSON (cho máy đọc: ELK/Loki): chạy với --logging.structured.format.console=ecs — MDC tự thành field JSON.

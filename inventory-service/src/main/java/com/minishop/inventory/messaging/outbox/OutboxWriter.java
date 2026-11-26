@@ -28,6 +28,7 @@ public class OutboxWriter {
                 envelope.aggregateId(),
                 envelope.eventType(),
                 topic,
-                EventJson.write(envelope)));
+                EventJson.write(envelope),
+                envelope.correlationId()));
     }
 }

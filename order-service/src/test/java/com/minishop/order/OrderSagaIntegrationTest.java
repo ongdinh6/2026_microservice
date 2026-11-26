@@ -149,6 +149,26 @@ class OrderSagaIntegrationTest {
                 assertThat(orderEvents.receivedWithKey(ghostId.toString())).isEmpty());
     }
 
+    /**
+     * Phase 5: correlationId của luồng hiện tại (MDC) → vào envelope → cột outbox → Kafka header.
+     * Đi qua được Outbox (nơi trace tự động bị đứt) vì nằm TRONG event.
+     */
+    @Test
+    void correlationIdTravelsThroughOutboxToKafka() {
+        Order order;
+        try (var ignored = com.minishop.order.observability.Correlation.bind("it-cid-001")) {
+            order = orderService.create(new CreateOrderCommand(UUID.randomUUID(), UUID.randomUUID(), 1));
+        }
+        String key = order.getId().toString();
+
+        ConsumerRecord<String, String> record = orderEvents.awaitRecord(r -> key.equals(r.key()));
+
+        assertThat(EventJson.readOrderEvent(record.value()).correlationId()).isEqualTo("it-cid-001");
+        assertThat(record.headers().lastHeader("correlationId").value()).asString().isEqualTo("it-cid-001");
+        assertThat(jdbc.queryForObject("SELECT correlation_id FROM outbox_events WHERE aggregate_id = ?",
+                String.class, key)).isEqualTo("it-cid-001");
+    }
+
     /** Outbox: sau khi relay gửi thành công, dòng outbox chuyển SENT. */
     @Test
     void outboxRowsBecomeSentAfterRelay() {

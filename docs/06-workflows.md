@@ -27,6 +27,7 @@ File thật: [docker-compose.yml](../docker-compose.yml) (có comment giải th�
 |---|---|---|---|
 | `kafka` | `apache/kafka:4.3.2` | 9092 | KRaft 1 node; trong docker network: `kafka:19092`; auto-create topic **tắt** |
 | `kafka-ui` | `kafbat/kafka-ui:v1.5.1` | 8090 | Cluster tên `minishop-local` |
+| `zipkin` | `openzipkin/zipkin:3.6.1` | 9411 | Phase 5: trace UI; in-memory (restart = mất trace) |
 | `postgres` | `postgres:17-alpine` | **5433** | superuser `postgres/postgres`; 5432 trên Windows là PostgreSQL cài sẵn của máy |
 
 Database & user (mỗi service 1 cặp, user chỉ CONNECT được vào DB của mình):
