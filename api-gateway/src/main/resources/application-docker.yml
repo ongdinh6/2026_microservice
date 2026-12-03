@@ -1,0 +1,14 @@
+# Profile "docker": địa chỉ các service trong network của compose
+services:
+  order:
+    url: http://order-service:8081
+  inventory:
+    url: http://inventory-service:8082
+  notification:
+    url: http://notification-service:8083
+
+management:
+  tracing:
+    export:
+      zipkin:
+        endpoint: http://zipkin:9411/api/v2/spans

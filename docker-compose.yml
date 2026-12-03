@@ -1,6 +1,17 @@
 # Hạ tầng local cho Mini-Shop: Kafka (KRaft, 1 broker) + Kafka UI + PostgreSQL
 # Chạy: docker compose up -d   (trên máy này: chạy trong WSL Ubuntu, xem docs/06-workflows.md)
+#   Chỉ hạ tầng (chạy service bằng IDE/mvnw):  docker compose up -d
+#   Cả hệ thống, 1 lệnh:                       docker compose --profile app up -d --build --wait
+#   ⚠️ Đừng chạy CÙNG LÚC service trong container và trong IDE: chúng chung consumer group → chia nhau message.
 name: minishop
+
+# Phần chung của mọi service ứng dụng (YAML anchor). Không đặt restart: container app không tự bật lại khi mở WSL,
+# tránh việc chúng âm thầm giành message với service bạn đang chạy trong IDE.
+x-app: &app
+  profiles: ["app"]
+  mem_limit: 512m
+  environment:
+    SPRING_PROFILES_ACTIVE: docker
 
 services:
   kafka:
@@ -82,6 +93,80 @@ services:
     restart: unless-stopped
     ports:
       - "9411:9411"
+
+  # ===== Phase 6: ứng dụng (chỉ chạy với --profile app) =====
+  order-service:
+    <<: *app
+    image: minishop/order-service
+    build:
+      context: .
+      args:
+        MODULE: order-service
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/actuator/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  inventory-service:
+    <<: *app
+    image: minishop/inventory-service
+    build:
+      context: .
+      args:
+        MODULE: inventory-service
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8082/actuator/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  notification-service:
+    <<: *app
+    image: minishop/notification-service
+    build:
+      context: .
+      args:
+        MODULE: notification-service
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8083/actuator/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  api-gateway:
+    <<: *app
+    image: minishop/api-gateway
+    build:
+      context: .
+      args:
+        MODULE: api-gateway
+    ports:
+      - "8080:8080"          # cổng DUY NHẤT của ứng dụng mở ra ngoài; các service khác chỉ gọi được trong network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
 
 volumes:
   kafka-data:
