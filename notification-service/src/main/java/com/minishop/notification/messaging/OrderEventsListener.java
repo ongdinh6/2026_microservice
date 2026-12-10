@@ -7,6 +7,7 @@ import com.minishop.events.order.OrderCancelled;
 import com.minishop.events.order.OrderConfirmed;
 import com.minishop.events.order.OrderCreated;
 import com.minishop.events.order.OrderEvent;
+import com.minishop.notification.observability.Correlation;
 import com.minishop.notification.application.NotificationService;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
@@ -33,6 +34,12 @@ class OrderEventsListener {
     @KafkaListener(topics = Topics.ORDER_EVENTS)
     void on(ConsumerRecord<String, String> record) {
         EventEnvelope<OrderEvent> envelope = EventJson.readOrderEvent(record.value());
+        try (Correlation.Scope ignored = Correlation.bind(envelope.correlationId())) {
+            handle(record, envelope);
+        }
+    }
+
+    private void handle(ConsumerRecord<String, String> record, EventEnvelope<OrderEvent> envelope) {
         log.debug("Received {} eventId={} key={} partition={} offset={}",
                 envelope.eventType(), envelope.eventId(), record.key(), record.partition(), record.offset());
 

@@ -38,6 +38,13 @@ services:
     url: http://localhost:8083
 
 management:
+  # ===== Phase 5: Observability =====
+  tracing:
+    sampling:
+      probability: 1.0            # mặc định 0.1 (10%). Môi trường học: ghi lại MỌI request
+    export:
+      zipkin:
+        endpoint: http://localhost:9411/api/v2/spans   # Boot 4: management.tracing.export.zipkin.* (Boot 3: management.zipkin.tracing.*)
   endpoints:
     web:
       exposure:
@@ -45,3 +52,9 @@ management:
   endpoint:
     gateway:
       access: read-only
+
+logging:
+  pattern:
+    # Chèn vào MỌI dòng log: [cid=<correlationId> trace=<traceId>]. %X{key:-} = lấy từ MDC, không có thì để trống.
+    correlation: "[cid=%X{correlationId:-} trace=%X{traceId:-}] "
+  # Log JSON (cho máy đọc: ELK/Loki): chạy với --logging.structured.format.console=ecs — MDC tự thành field JSON.

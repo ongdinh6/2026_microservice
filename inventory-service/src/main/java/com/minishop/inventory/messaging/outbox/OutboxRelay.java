@@ -1,5 +1,6 @@
 package com.minishop.inventory.messaging.outbox;
 
+import com.minishop.inventory.observability.Correlation;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.slf4j.Logger;
@@ -50,7 +51,8 @@ public class OutboxRelay {
     public void publishPending() {
         List<OutboxEvent> batch = repository.lockNextBatch(batchSize);
         for (OutboxEvent event : batch) {
-            try {
+            // Relay chạy ở thread @Scheduled — không có MDC của request gốc → gắn lại từ dòng outbox để log có cid
+            try (Correlation.Scope ignored = Correlation.bind(event.getCorrelationId())) {
                 RecordMetadata meta = send(event);
                 event.markSent();   // commit cuối method → UPDATE status = SENT
                 log.info("Outbox → published {} key={} → {}-{}@{}", event.getEventType(), event.getAggregateId(),
@@ -71,6 +73,9 @@ public class OutboxRelay {
         record.headers()
                 .add("eventId", event.getId().toString().getBytes(UTF_8))
                 .add("eventType", event.getEventType().getBytes(UTF_8));
+        if (event.getCorrelationId() != null) {
+            record.headers().add(Correlation.KAFKA_HEADER, event.getCorrelationId().getBytes(UTF_8));
+        }
         // .get(): CHỜ broker xác nhận rồi mới đánh dấu SENT. Fire-and-forget ở đây = mất event.
         return kafka.send(record).get(10, TimeUnit.SECONDS).getRecordMetadata();
     }

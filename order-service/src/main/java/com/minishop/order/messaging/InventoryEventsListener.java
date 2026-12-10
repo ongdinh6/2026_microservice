@@ -7,6 +7,7 @@ import com.minishop.events.inventory.InventoryEvent;
 import com.minishop.events.inventory.InventoryRejected;
 import com.minishop.events.inventory.InventoryReserved;
 import com.minishop.order.application.OrderService;
+import com.minishop.order.observability.Correlation;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,6 +34,13 @@ class InventoryEventsListener {
     @KafkaListener(topics = Topics.INVENTORY_EVENTS)
     void on(ConsumerRecord<String, String> record) {
         EventEnvelope<InventoryEvent> envelope = EventJson.readInventoryEvent(record.value());
+        // Phase 5: tiếp nối "mã vụ việc" từ event → log của use case + event phát tiếp đều mang cùng correlationId
+        try (Correlation.Scope ignored = Correlation.bind(envelope.correlationId())) {
+            handle(record, envelope);
+        }
+    }
+
+    private void handle(ConsumerRecord<String, String> record, EventEnvelope<InventoryEvent> envelope) {
         log.info("Received {} eventId={} key={} partition={} offset={}",
                 envelope.eventType(), envelope.eventId(), record.key(), record.partition(), record.offset());
 

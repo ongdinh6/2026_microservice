@@ -30,7 +30,9 @@
   "payload": { "type": "OrderCreated", "...": "..." }
 }
 ```
-Kafka headers: `eventId`, `eventType` (để lọc/debug không cần parse body).
+Kafka headers: `eventId`, `eventType` (để lọc/debug không cần parse body); từ Phase 5 thêm `correlationId` (bản sao của field trong envelope) và `traceparent` (W3C, do Micrometer Tracing gắn).
+
+`correlationId` trong envelope: được điền từ Phase 5 (trước đó luôn `null`). Nguồn sự thật là **field trong envelope**, không phải header (ADR-0006).
 
 Mã hóa: `StringSerializer` + `EventJson` (Jackson 3) — field lạ bị bỏ qua, `type` lạ → `payload = null` (consumer log DEBUG rồi bỏ qua). Xem [ADR-0005](adr/0005-kafka-string-values-with-eventjson.md).
 
@@ -81,5 +83,6 @@ Consumers: **order-service** → CANCELLED.
 | Ngày | Thay đổi |
 |---|---|
 | 2026-11-23 | Khởi tạo catalog v1 |
+| 2026-11-26 | Phase 5: `correlationId` được điền; thêm header `correlationId`, `traceparent`. Không đổi schema (field đã có từ v1). |
 | 2026-11-25 | Phase 4: notification-service (group `notification-service`) consume `order.events`; `order.events.DLT` có 2 bên ghi — phân biệt bằng header `kafka_dlt-original-consumer-group`. Không đổi contract. |
 | 2026-11-24 | Phase 2: hiện thực toàn bộ 5 event v1 trong `common-events` (`com.minishop.events.order.*`, `com.minishop.events.inventory.*`). Value = chuỗi JSON qua `EventJson` (ADR-0005). |

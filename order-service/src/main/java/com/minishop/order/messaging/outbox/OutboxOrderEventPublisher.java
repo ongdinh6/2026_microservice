@@ -4,6 +4,7 @@ import com.minishop.events.EventEnvelope;
 import com.minishop.events.Topics;
 import com.minishop.events.order.OrderEvent;
 import com.minishop.order.application.OrderEventPublisher;
+import com.minishop.order.observability.Correlation;
 import org.springframework.stereotype.Component;
 
 /**
@@ -23,6 +24,8 @@ class OutboxOrderEventPublisher implements OrderEventPublisher {
     @Override
     public void publish(OrderEvent event) {
         // KEY = orderId → cùng partition → đúng thứ tự (aggregateId của envelope được dùng làm Kafka key)
-        outbox.write(Topics.ORDER_EVENTS, "Order", EventEnvelope.of(event.orderId().toString(), event));
+        // Phase 5: event mang theo correlationId của luồng hiện tại (HTTP request hoặc event đang xử lý)
+        outbox.write(Topics.ORDER_EVENTS, "Order",
+                EventEnvelope.of(event.orderId().toString(), event, Correlation.current()));
     }
 }

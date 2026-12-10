@@ -74,6 +74,15 @@ services:
       timeout: 5s
       retries: 10
 
+  # Phase 5: nhận span từ các service (Micrometer Tracing + Brave) và hiển thị trace. UI: http://localhost:9411
+  # Lưu trong bộ nhớ: restart là mất trace (đủ cho học; thật thì dùng Elasticsearch/Cassandra/Tempo).
+  zipkin:
+    image: openzipkin/zipkin:3.6.1
+    container_name: zipkin
+    restart: unless-stopped
+    ports:
+      - "9411:9411"
+
 volumes:
   kafka-data:
   pg-data:
