@@ -88,10 +88,17 @@ Làm **tuần tự** từng phase. Mỗi phase kết thúc bằng một thứ **
 - **Port/Adapter trả công:** chuyển từ Kafka trực tiếp sang Outbox chỉ đổi 1 class implementation; `OrderService.create()` giữ nguyên lời gọi `events.publish(...)`.
 - **Health `DOWN` lúc vừa khởi động** là bình thường (chưa ready) — script kiểm tra phải chờ `UP`, không lấy phản hồi đầu tiên.
 
-## Phase 4 — notification-service + API Gateway
-- [ ] notification-service nghe `order.events`, chỉ xử lý `OrderConfirmed` & `OrderCancelled`, bỏ qua loại khác
-- [ ] api-gateway (Spring Cloud Gateway) route `/api/orders/**`, `/api/products/**`
-- [ ] Mọi request đi qua gateway; service không expose port ra ngoài khi chạy compose (tùy chọn)
+## Phase 4 — notification-service + API Gateway ✅ code (2026-11-25, nhánh `feature/p4-notification-gateway`)
+- [x] notification-service (8083, notificationdb): nghe `order.events` với group **riêng**, chỉ xử lý `OrderConfirmed` & `OrderCancelled`; idempotent; DLT; `GET /api/notifications[?orderId=]`
+- [x] api-gateway (8080, Spring Cloud Gateway 5.1 / Spring Cloud 2026.0.0): route `/api/orders/**`, `/api/products/**`, `/api/notifications/**`; URL tĩnh qua `services.*.url`; `/actuator/gateway/routes`
+- [x] Test: `GatewayRoutingTest` 6/6 ✅ (stub bằng JDK HttpServer, không cần Docker); `NotificationIntegrationTest` 5 IT — ⚠️ SKIPPED (Docker Desktop tắt)
+- [x] Chạy thật 4 service, gọi mọi thứ qua 8080 — [Lab 04](labs/04-pubsub-and-gateway.md)
+- [ ] (Tùy chọn, Phase 6) Mọi request đi qua gateway; service không expose port ra ngoài khi chạy compose
+
+**Bài học rút ra ở Phase 4:**
+- **Group mới + `earliest` = đọc lại lịch sử:** notification-service khởi động lần đầu đã gửi 7 thông báo cho đơn cũ (có đơn từ 2 ngày trước). `auto-offset-reset` chỉ áp dụng khi group chưa có offset — chọn giá trị là quyết định nghiệp vụ.
+- **Thêm consumer không chạm producer:** order-service không sửa dòng nào.
+- **DLT dùng chung giữa nhiều group:** phân biệt bằng header `kafka_dlt-original-consumer-group`.
 
 ## Phase 5 — Observability
 - [ ] Actuator health + readiness/liveness

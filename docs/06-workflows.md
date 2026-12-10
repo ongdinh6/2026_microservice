@@ -71,6 +71,26 @@ Mở Kafka UI http://localhost:8090 → Topics → `order.events` → Messages.
 
 Dừng: `docker compose down` (giữ data) / `docker compose down -v` (xóa sạch data).
 
+## 2b. Mỗi phase một nhánh (để so sánh thay đổi)
+
+Các nhánh **xếp chồng**: nhánh phase N được tạo từ nhánh phase N-1.
+```
+master = feature/p0-p2-foundation   Phase 0–2 (1 commit chung)
+  └─ feature/p3-reliability          Phase 3
+       └─ feature/p4-notification-gateway   Phase 4
+            └─ feature/p5-observability     (tiếp theo)
+```
+So sánh:
+```bash
+git diff --stat feature/p3-reliability feature/p4-notification-gateway   # file nào đổi ở Phase 4
+git diff feature/p3-reliability feature/p4-notification-gateway -- order-service   # chi tiết 1 module
+git log --oneline --graph --all
+```
+IntelliJ: Git → Branches → chọn nhánh → **Compare with Current**. VS Code: extension GitLens → Compare References.
+
+Bắt đầu phase mới: `git switch -c feature/p<N>-<mô-tả> feature/p<N-1>-…` (từ nhánh phase trước, **không** từ master).
+Sửa lỗi của phase cũ: commit trên nhánh phase đó rồi `git rebase` các nhánh sau lên (hoặc chấp nhận sửa ở phase hiện tại và ghi chú).
+
 ## 3. Workflow thêm một tính năng
 
 ```

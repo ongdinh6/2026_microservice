@@ -26,17 +26,28 @@
     <properties>
         <java.version>21</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Release train tương thích Spring Boot 4.2.x (theo start.spring.io) -->
+        <spring-cloud.version>2026.0.0</spring-cloud.version>
     </properties>
 
     <modules>
         <module>common-events</module>   <!-- build trước: các service phụ thuộc vào nó -->
         <module>order-service</module>
         <module>inventory-service</module>
-        <!-- Phase 4: <module>notification-service</module>, <module>api-gateway</module> -->
+        <module>notification-service</module>
+        <module>api-gateway</module>
     </modules>
 
     <dependencyManagement>
         <dependencies>
+            <!-- Chỉ QUẢN LÝ version; module nào khai báo dependency Spring Cloud mới thực sự dùng (hiện chỉ api-gateway) -->
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <!-- Module nội bộ: các service dùng chung contract event, version theo parent -->
             <dependency>
                 <groupId>com.minishop</groupId>
