@@ -24,6 +24,9 @@ import java.util.UUID;
 @Service
 public class OrderService {
 
+    /** cancelReason khi saga không kết thúc đúng hạn. */
+    public static final String TIMEOUT = "TIMEOUT";
+
     private static final Logger log = LoggerFactory.getLogger(OrderService.class);
 
     private final OrderRepository orders;
@@ -59,16 +62,18 @@ public class OrderService {
         return orders.findById(orderId).orElseThrow(() -> new OrderNotFoundException(orderId));
     }
 
-    /** Saga bước 2a: kho đã giữ hàng → xác nhận đơn. */
+    /** Saga thành công: đã thu tiền (⇒ chắc chắn đã giữ hàng) → xác nhận đơn. */
     @Transactional
-    public void onInventoryReserved(UUID eventId, UUID orderId) {
+    public void onPaymentCompleted(UUID eventId, UUID orderId) {
         if (!processedEvents.markProcessed(eventId)) {
-            log.info("Duplicate InventoryReserved eventId={} orderId={} — skip", eventId, orderId);
+            log.info("Duplicate PaymentCompleted eventId={} orderId={} — skip", eventId, orderId);
             return;
         }
         findForSaga(orderId).ifPresent(order -> {
             if (!order.confirm()) {
-                log.warn("Ignore InventoryReserved: orderId={} is {} (not PENDING)", orderId, order.getStatus());
+                // Tiền về SAU khi đơn đã hủy vì timeout. Không cần làm gì ở đây: OrderCancelled đã phát
+                // → payment-service nhận được và hoàn tiền, inventory-service hoàn kho.
+                log.warn("Ignore PaymentCompleted: orderId={} is {} (not PENDING)", orderId, order.getStatus());
                 return;
             }
             log.info("Order confirmed orderId={}", orderId);
@@ -76,28 +81,40 @@ public class OrderService {
         });
     }
 
-    /** Saga bước 2b: kho từ chối → hủy đơn. */
+    /** Saga thất bại: kho từ chối hoặc không thu được tiền → hủy đơn. */
     @Transactional
-    public void onInventoryRejected(UUID eventId, UUID orderId, String reason) {
+    public void onStepFailed(UUID eventId, UUID orderId, String reason) {
         if (!processedEvents.markProcessed(eventId)) {
-            log.info("Duplicate InventoryRejected eventId={} orderId={} — skip", eventId, orderId);
+            log.info("Duplicate failure event eventId={} orderId={} — skip", eventId, orderId);
             return;
         }
-        findForSaga(orderId).ifPresent(order -> {
-            if (!order.cancel(reason)) {
-                log.warn("Ignore InventoryRejected: orderId={} is {} (not PENDING)", orderId, order.getStatus());
-                return;
-            }
-            log.info("Order cancelled orderId={} reason={}", orderId, reason);
-            events.publish(new OrderCancelled(order.getId(), order.getCustomerId(), reason));
-        });
+        findForSaga(orderId).ifPresent(order -> cancel(order, reason));
+    }
+
+    /**
+     * Saga timeout. Đọc lại đơn trong transaction này: giữa lúc job liệt kê và lúc tới đây, đơn có thể vừa được xử lý.
+     * Nếu PaymentCompleted commit xen vào giữa, {@code @Version} làm 1 trong 2 bên thất bại — không bao giờ cả hai cùng thắng.
+     */
+    @Transactional
+    public void cancelTimedOut(UUID orderId) {
+        findForSaga(orderId).ifPresent(order -> cancel(order, TIMEOUT));
+    }
+
+    /** OrderCancelled là tín hiệu COMPENSATION: inventory hoàn kho, payment hoàn tiền, notification báo khách. */
+    private void cancel(Order order, String reason) {
+        if (!order.cancel(reason)) {
+            log.warn("Ignore cancel reason={}: orderId={} is {} (not PENDING)", reason, order.getId(), order.getStatus());
+            return;
+        }
+        log.info("Order cancelled orderId={} reason={}", order.getId(), reason);
+        events.publish(new OrderCancelled(order.getId(), order.getCustomerId(), reason));
     }
 
     /** Event cho đơn không có trong DB → log + bỏ qua (retry không làm đơn xuất hiện). */
     private Optional<Order> findForSaga(UUID orderId) {
         Optional<Order> order = orders.findById(orderId);
         if (order.isEmpty()) {
-            log.warn("Ignore inventory event for unknown orderId={}", orderId);
+            log.warn("Ignore event for unknown orderId={}", orderId);
         }
         return order;
     }

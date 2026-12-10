@@ -1,0 +1,70 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: payment-service
+
+  datasource:
+    url: jdbc:postgresql://localhost:5433/paymentdb   # 5433 = Postgres của docker compose
+    username: ${DB_USERNAME:payment_svc}
+    password: ${DB_PASSWORD:payment_svc}
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+        linger.ms: 5
+        max.block.ms: 5000                     # Kafka chết: send() báo lỗi sau 5s thay vì treo 60s (mặc định) giữ khóa outbox
+    consumer:
+      group-id: ${spring.application.name}     # "payment-service"
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
+      concurrency: 3
+      observation-enabled: true                # Phase 5: span cho mỗi record nhận (trace qua Kafka header)
+    template:
+      observation-enabled: true                # Phase 5: span cho mỗi record gửi + gắn header traceparent/b3
+
+app:
+  payment:
+    limit: 10000000             # giả lập ngân hàng: từ chối đơn trên 10 triệu
+  outbox:
+    poll-interval-ms: 500
+    batch-size: 100
+    cleanup-cron: "0 0 3 * * *"
+
+management:
+  # ===== Phase 5: Observability =====
+  tracing:
+    sampling:
+      probability: 1.0            # mặc định 0.1 (10%). Môi trường học: ghi lại MỌI request
+    export:
+      zipkin:
+        endpoint: http://localhost:9411/api/v2/spans   # Boot 4: management.tracing.export.zipkin.* (Boot 3: management.zipkin.tracing.*)
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  pattern:
+    # Chèn vào MỌI dòng log: [cid=<correlationId> trace=<traceId>]. %X{key:-} = lấy từ MDC, không có thì để trống.
+    correlation: "[cid=%X{correlationId:-} trace=%X{traceId:-}] "
+  # Log JSON (cho máy đọc: ELK/Loki): chạy với --logging.structured.format.console=ecs — MDC tự thành field JSON.

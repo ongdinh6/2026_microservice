@@ -36,6 +36,18 @@ class KafkaConfig {
         return TopicBuilder.name(Topics.INVENTORY_EVENTS).partitions(Topics.PARTITIONS).replicas(1).build();
     }
 
+    @Bean
+    NewTopic paymentEventsTopic() {
+        return TopicBuilder.name(Topics.PAYMENT_EVENTS).partitions(Topics.PARTITIONS).replicas(1).build();
+    }
+
+    @Bean
+    NewTopic paymentEventsDltTopic() {
+        return TopicBuilder.name(Topics.PAYMENT_EVENTS + DLT_SUFFIX).partitions(Topics.PARTITIONS).replicas(1)
+                .config(TopicConfig.RETENTION_MS_CONFIG, String.valueOf(Duration.ofDays(14).toMillis()))
+                .build();
+    }
+
     /** DLT phải có số partition ≥ topic gốc: recoverer ghi message vào CÙNG số partition với bản gốc. */
     @Bean
     NewTopic inventoryEventsDltTopic() {

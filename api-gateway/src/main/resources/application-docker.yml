@@ -6,6 +6,8 @@ services:
     url: http://inventory-service:8082
   notification:
     url: http://notification-service:8083
+  payment:
+    url: http://payment-service:8084
 
 management:
   tracing:

@@ -45,9 +45,8 @@ class OrderEventsListener {
         switch (envelope.payload()) {
             case OrderCreated e -> inventoryService.reserve(envelope.eventId(), e);
             // Không quan tâm → bỏ qua (DEBUG), KHÔNG ném exception.
-            // Phase 6: OrderCancelled sau khi đã reserve → hoàn kho (compensation).
             case OrderConfirmed e -> log.debug("Ignore OrderConfirmed orderId={}", e.orderId());
-            case OrderCancelled e -> log.debug("Ignore OrderCancelled orderId={}", e.orderId());
+            case OrderCancelled e -> inventoryService.release(envelope.eventId(), e);   // compensation: hoàn kho
             case null -> log.debug("Ignore unknown eventType={}", envelope.eventType());
         }
     }

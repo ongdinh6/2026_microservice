@@ -1,0 +1,5 @@
+### payment-service — API chỉ đọc (qua gateway). Thu/hoàn tiền chỉ xảy ra qua event.
+GET http://localhost:8080/api/payments
+
+### Thanh toán của 1 đơn
+GET http://localhost:8080/api/payments/00000000-0000-0000-0000-000000000000

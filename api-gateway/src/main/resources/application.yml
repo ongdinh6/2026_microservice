@@ -23,6 +23,10 @@ spring:
               uri: ${services.notification.url}
               predicates:
                 - Path=/api/notifications/**, /api/notifications
+            - id: payment-service
+              uri: ${services.payment.url}
+              predicates:
+                - Path=/api/payments/**, /api/payments
           httpclient:
             connect-timeout: 2000                  # ms: service chết → lỗi nhanh, không treo client
             response-timeout: 10s
@@ -36,6 +40,8 @@ services:
     url: http://localhost:8082
   notification:
     url: http://localhost:8083
+  payment:
+    url: http://localhost:8084
 
 management:
   # ===== Phase 5: Observability =====

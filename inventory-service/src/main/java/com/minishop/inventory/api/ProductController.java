@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,9 +32,9 @@ class ProductController {
         return ProductResponse.from(inventoryService.get(id));
     }
 
-    record ProductResponse(UUID id, String name, int availableQuantity) {
+    record ProductResponse(UUID id, String name, int availableQuantity, BigDecimal price) {
         static ProductResponse from(Product p) {
-            return new ProductResponse(p.getId(), p.getName(), p.getAvailableQuantity());
+            return new ProductResponse(p.getId(), p.getName(), p.getAvailableQuantity(), p.getPrice());
         }
     }
 }

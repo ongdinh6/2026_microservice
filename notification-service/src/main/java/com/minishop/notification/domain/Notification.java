@@ -67,6 +67,8 @@ public class Notification {
         return switch (reason) {
             case "OUT_OF_STOCK" -> "sản phẩm đã hết hàng";
             case "PRODUCT_NOT_FOUND" -> "sản phẩm không tồn tại";
+            case "PAYMENT_LIMIT_EXCEEDED" -> "thanh toán bị từ chối do vượt hạn mức";
+            case "TIMEOUT" -> "quá thời gian xử lý (nếu đã trừ tiền, bạn sẽ được hoàn lại)";
             default -> reason;
         };
     }

@@ -45,9 +45,11 @@ class InventoryEventsListener {
                 envelope.eventType(), envelope.eventId(), record.key(), record.partition(), record.offset());
 
         switch (envelope.payload()) {
+            // Phase 6: CỐ Ý không đổi trạng thái. inventory.events và payment.events là 2 topic → không có thứ tự giữa chúng;
+            // nếu bắt buộc "Reserved rồi mới Confirmed" thì PaymentCompleted đến trước sẽ làm đơn kẹt. Xem ADR-0007.
+            case InventoryReserved e -> log.info("Stock reserved, waiting for payment orderId={}", e.orderId());
             // eventId đi kèm để use case chống xử lý trùng (idempotency)
-            case InventoryReserved e -> orderService.onInventoryReserved(envelope.eventId(), e.orderId());
-            case InventoryRejected e -> orderService.onInventoryRejected(envelope.eventId(), e.orderId(), e.reason());
+            case InventoryRejected e -> orderService.onStepFailed(envelope.eventId(), e.orderId(), e.reason());
             case null -> log.debug("Ignore unknown eventType={}", envelope.eventType());
         }
     }
