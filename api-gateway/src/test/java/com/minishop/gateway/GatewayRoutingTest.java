@@ -32,17 +32,19 @@ class GatewayRoutingTest {
     static final HttpServer ORDER = stub("order-service");
     static final HttpServer INVENTORY = stub("inventory-service");
     static final HttpServer NOTIFICATION = stub("notification-service");
+    static final HttpServer PAYMENT = stub("payment-service");
 
     @DynamicPropertySource
     static void serviceUrls(DynamicPropertyRegistry registry) {
         registry.add("services.order.url", () -> url(ORDER));
         registry.add("services.inventory.url", () -> url(INVENTORY));
         registry.add("services.notification.url", () -> url(NOTIFICATION));
+        registry.add("services.payment.url", () -> url(PAYMENT));
     }
 
     @AfterAll
     static void stopStubs() {
-        List.of(ORDER, INVENTORY, NOTIFICATION).forEach(s -> s.stop(0));
+        List.of(ORDER, INVENTORY, NOTIFICATION, PAYMENT).forEach(s -> s.stop(0));
     }
 
     @Autowired
@@ -80,6 +82,11 @@ class GatewayRoutingTest {
     void notificationsGoToNotificationServiceKeepingQuery() throws Exception {
         assertThat(get("/api/notifications?orderId=abc").body())
                 .isEqualTo("notification-service GET /api/notifications?orderId=abc");
+    }
+
+    @Test
+    void paymentsGoToPaymentService() throws Exception {
+        assertThat(get("/api/payments/42").body()).isEqualTo("payment-service GET /api/payments/42");
     }
 
     @Test

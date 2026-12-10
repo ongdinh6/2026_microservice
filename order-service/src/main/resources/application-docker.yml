@@ -1,0 +1,13 @@
+# Profile "docker": chạy trong network của compose → gọi nhau bằng TÊN SERVICE, không phải localhost.
+# Chỉ ghi đè địa chỉ; mọi cấu hình khác lấy từ application.yml.
+spring:
+  datasource:
+    url: jdbc:postgresql://postgres:5432/orderdb
+  kafka:
+    bootstrap-servers: kafka:19092
+
+management:
+  tracing:
+    export:
+      zipkin:
+        endpoint: http://zipkin:9411/api/v2/spans

@@ -1,0 +1,10 @@
+.git
+.claude
+.github
+.idea
+.vscode
+docs
+infra
+**/target
+**/*.http
+**/*.md

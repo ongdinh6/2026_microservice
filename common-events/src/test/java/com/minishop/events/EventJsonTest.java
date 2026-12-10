@@ -2,10 +2,14 @@ package com.minishop.events;
 
 import com.minishop.events.inventory.InventoryEvent;
 import com.minishop.events.inventory.InventoryRejected;
+import com.minishop.events.inventory.InventoryReserved;
 import com.minishop.events.order.OrderCreated;
 import com.minishop.events.order.OrderEvent;
+import com.minishop.events.payment.PaymentCompleted;
+import com.minishop.events.payment.PaymentEvent;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -47,6 +51,30 @@ class EventJsonTest {
                 EventJson.readInventoryEvent(EventJson.write(EventEnvelope.of(rejected.orderId().toString(), rejected)));
 
         assertThat(decoded.payload()).isEqualTo(rejected);
+    }
+
+    /** BigDecimal đi qua JSON không được mất độ chính xác (không dùng double cho tiền). */
+    @Test
+    void paymentEventRoundTripKeepsExactAmount() {
+        var completed = new PaymentCompleted(UUID.randomUUID(), new BigDecimal("1500000.10"));
+
+        EventEnvelope<PaymentEvent> decoded =
+                EventJson.readPaymentEvent(EventJson.write(EventEnvelope.of(completed.orderId().toString(), completed)));
+
+        assertThat(decoded.payload()).isEqualTo(completed);
+    }
+
+    /** Event InventoryReserved ghi từ trước Phase 6 không có "amount" → đọc được, amount = null. */
+    @Test
+    void oldInventoryReservedWithoutAmountIsStillReadable() {
+        String json = """
+                {"eventId":"%s","eventType":"InventoryReserved","version":1,"aggregateId":"a",
+                 "occurredAt":"2026-11-24T10:00:00Z",
+                 "payload":{"type":"InventoryReserved","orderId":"%s","productId":"%s","quantity":1}}
+                """.formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+
+        assertThat(EventJson.readInventoryEvent(json).payload())
+                .isInstanceOfSatisfying(InventoryReserved.class, r -> assertThat(r.amount()).isNull());
     }
 
     /** Producer mới thêm field "discount" → consumer cũ vẫn đọc được. */

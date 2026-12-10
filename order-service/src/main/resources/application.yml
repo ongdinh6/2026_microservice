@@ -47,6 +47,9 @@ app:
     poll-interval-ms: 500       # OutboxRelay quét bảng outbox mỗi 0.5s (độ trễ tối đa thêm vào luồng)
     batch-size: 100
     cleanup-cron: "0 0 3 * * *" # 3h sáng hằng ngày xóa dòng SENT > 7 ngày
+  saga:
+    timeout: 5m                 # đơn PENDING lâu hơn mức này → CANCELLED (TIMEOUT) + hoàn kho/hoàn tiền
+    check-interval-ms: 30000
   chaos:
     fail-after-publish: false   # true = ném lỗi sau khi "publish" (Lab 02/03). KHÔNG bật ngoài lab.
 

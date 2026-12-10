@@ -34,6 +34,7 @@
         <module>common-events</module>   <!-- build trước: các service phụ thuộc vào nó -->
         <module>order-service</module>
         <module>inventory-service</module>
+        <module>payment-service</module>
         <module>notification-service</module>
         <module>api-gateway</module>
     </modules>

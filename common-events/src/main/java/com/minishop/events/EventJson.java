@@ -2,6 +2,7 @@ package com.minishop.events;
 
 import com.minishop.events.inventory.InventoryEvent;
 import com.minishop.events.order.OrderEvent;
+import com.minishop.events.payment.PaymentEvent;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.DeserializationFeature;
@@ -25,6 +26,7 @@ public final class EventJson {
 
     private static final TypeReference<EventEnvelope<OrderEvent>> ORDER_ENVELOPE = new TypeReference<>() { };
     private static final TypeReference<EventEnvelope<InventoryEvent>> INVENTORY_ENVELOPE = new TypeReference<>() { };
+    private static final TypeReference<EventEnvelope<PaymentEvent>> PAYMENT_ENVELOPE = new TypeReference<>() { };
 
     private EventJson() {
     }
@@ -38,6 +40,7 @@ public final class EventJson {
         TypeReference<?> type = switch (envelope.payload()) {
             case OrderEvent ignored -> ORDER_ENVELOPE;
             case InventoryEvent ignored -> INVENTORY_ENVELOPE;
+            case PaymentEvent ignored -> PAYMENT_ENVELOPE;
             default -> throw new IllegalArgumentException(
                     "Unsupported payload type: " + envelope.payload().getClass().getName());
         };
@@ -52,6 +55,11 @@ public final class EventJson {
     /** @throws EventDecodingException nếu JSON hỏng. */
     public static EventEnvelope<InventoryEvent> readInventoryEvent(String json) {
         return read(json, INVENTORY_ENVELOPE);
+    }
+
+    /** @throws EventDecodingException nếu JSON hỏng. */
+    public static EventEnvelope<PaymentEvent> readPaymentEvent(String json) {
+        return read(json, PAYMENT_ENVELOPE);
     }
 
     private static <T> T read(String json, TypeReference<T> type) {

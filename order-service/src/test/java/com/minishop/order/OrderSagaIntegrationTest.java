@@ -5,12 +5,15 @@ import com.minishop.events.EventJson;
 import com.minishop.events.Topics;
 import com.minishop.events.inventory.InventoryEvent;
 import com.minishop.events.inventory.InventoryRejected;
-import com.minishop.events.inventory.InventoryReserved;
 import com.minishop.events.order.OrderCancelled;
 import com.minishop.events.order.OrderCreated;
 import com.minishop.events.order.OrderEvent;
+import com.minishop.events.payment.PaymentCompleted;
+import com.minishop.events.payment.PaymentEvent;
+import com.minishop.events.payment.PaymentFailed;
 import com.minishop.order.application.CreateOrderCommand;
 import com.minishop.order.application.OrderService;
+import com.minishop.order.application.PendingOrderTimeoutJob;
 import com.minishop.order.domain.Order;
 import com.minishop.order.domain.OrderRepository;
 import com.minishop.order.domain.OrderStatus;
@@ -27,6 +30,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.UUID;
 
@@ -45,6 +49,7 @@ class OrderSagaIntegrationTest {
 
     @Autowired OrderService orderService;
     @Autowired OrderRepository orders;
+    @Autowired PendingOrderTimeoutJob timeoutJob;
     @Autowired KafkaTemplate<String, String> kafka;
     @Autowired KafkaContainer kafkaContainer;
     @Autowired JdbcTemplate jdbc;
@@ -78,11 +83,11 @@ class OrderSagaIntegrationTest {
     }
 
     @Test
-    void inventoryReservedConfirmsOrderAndPublishesOrderConfirmed() {
+    void paymentCompletedConfirmsOrderAndPublishesOrderConfirmed() {
         Order order = orderService.create(new CreateOrderCommand(UUID.randomUUID(), UUID.randomUUID(), 1));
         String key = order.getId().toString();
 
-        sendInventoryEvent(key, new InventoryReserved(order.getId(), order.getProductId(), 1));
+        sendPaymentEvent(EventEnvelope.of(key, new PaymentCompleted(order.getId(), BigDecimal.TEN)));
 
         awaitStatus(order.getId(), OrderStatus.CONFIRMED);
         ConsumerRecord<String, String> confirmed = orderEvents.awaitRecord(
@@ -109,13 +114,13 @@ class OrderSagaIntegrationTest {
      * Kết quả: đúng 1 dòng processed_events và đúng 1 OrderConfirmed.
      */
     @Test
-    void duplicateInventoryEventIsProcessedOnce() {
+    void duplicatePaymentEventIsProcessedOnce() {
         Order order = orderService.create(new CreateOrderCommand(UUID.randomUUID(), UUID.randomUUID(), 1));
         String key = order.getId().toString();
-        var sameEnvelope = EventEnvelope.<InventoryEvent>of(key, new InventoryReserved(order.getId(), order.getProductId(), 1));
+        var sameEnvelope = EventEnvelope.of(key, new PaymentCompleted(order.getId(), BigDecimal.TEN));
 
-        sendEnvelope(key, sameEnvelope);
-        sendEnvelope(key, sameEnvelope);
+        sendPaymentEvent(sameEnvelope);
+        sendPaymentEvent(sameEnvelope);
 
         awaitStatus(order.getId(), OrderStatus.CONFIRMED);
         await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(6)).untilAsserted(() -> {
@@ -198,17 +203,56 @@ class OrderSagaIntegrationTest {
 
         // Partition không bị chặn: message hợp lệ tiếp theo vẫn được xử lý
         Order order = orderService.create(new CreateOrderCommand(UUID.randomUUID(), UUID.randomUUID(), 1));
-        sendEnvelope(order.getId().toString(),
-                EventEnvelope.of(order.getId().toString(), new InventoryReserved(order.getId(), order.getProductId(), 1)));
-        awaitStatus(order.getId(), OrderStatus.CONFIRMED);
+        sendInventoryEvent(order.getId().toString(),
+                new InventoryRejected(order.getId(), order.getProductId(), InventoryRejected.OUT_OF_STOCK));
+        awaitStatus(order.getId(), OrderStatus.CANCELLED);
+    }
+
+    /** Thanh toán lỗi → CANCELLED + OrderCancelled (tín hiệu để inventory hoàn kho). */
+    @Test
+    void paymentFailedCancelsOrder() {
+        Order order = orderService.create(new CreateOrderCommand(UUID.randomUUID(), UUID.randomUUID(), 1));
+        String key = order.getId().toString();
+
+        sendPaymentEvent(EventEnvelope.of(key, new PaymentFailed(order.getId(), PaymentFailed.LIMIT_EXCEEDED)));
+
+        awaitStatus(order.getId(), OrderStatus.CANCELLED);
+        orderEvents.awaitRecord(r -> key.equals(r.key())
+                && EventJson.readOrderEvent(r.value()).payload() instanceof OrderCancelled c
+                && c.reason().equals(PaymentFailed.LIMIT_EXCEEDED));
+    }
+
+    /** Chỉ đơn PENDING quá hạn bị hủy; đơn mới thì không. PaymentCompleted đến muộn không "hồi sinh" được đơn. */
+    @Test
+    void staleOrderTimesOutAndLatePaymentCannotReviveIt() {
+        Order stale = orderService.create(new CreateOrderCommand(UUID.randomUUID(), UUID.randomUUID(), 1));
+        Order fresh = orderService.create(new CreateOrderCommand(UUID.randomUUID(), UUID.randomUUID(), 1));
+        jdbc.update("UPDATE orders SET created_at = now() - interval '10 minutes' WHERE id = ?", stale.getId());
+
+        timeoutJob.cancelStaleOrders();
+
+        assertThat(orders.findById(stale.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(orders.findById(stale.getId()).orElseThrow().getCancelReason()).isEqualTo("TIMEOUT");
+        assertThat(orders.findById(fresh.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PENDING);
+
+        String key = stale.getId().toString();
+        var cancelled = orderEvents.awaitRecord(r -> key.equals(r.key())
+                && EventJson.readOrderEvent(r.value()).payload() instanceof OrderCancelled);
+        assertThat(EventJson.readOrderEvent(cancelled.value()).correlationId()).isEqualTo("timeout-" + key);
+
+        var late = EventEnvelope.of(key, new PaymentCompleted(stale.getId(), BigDecimal.TEN));
+        sendPaymentEvent(late);
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM processed_events WHERE event_id = ?", Integer.class, late.eventId())).isEqualTo(1));
+        assertThat(orders.findById(stale.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.CANCELLED);
+    }
+
+    private void sendPaymentEvent(EventEnvelope<? extends PaymentEvent> envelope) {
+        kafka.send(Topics.PAYMENT_EVENTS, envelope.aggregateId(), EventJson.write(envelope));
     }
 
     private void sendInventoryEvent(String key, InventoryEvent event) {
-        sendEnvelope(key, EventEnvelope.of(key, event));
-    }
-
-    private void sendEnvelope(String key, EventEnvelope<? extends InventoryEvent> envelope) {
-        kafka.send(Topics.INVENTORY_EVENTS, key, EventJson.write(envelope));
+        kafka.send(Topics.INVENTORY_EVENTS, key, EventJson.write(EventEnvelope.of(key, event)));
     }
 
     private void awaitStatus(UUID orderId, OrderStatus expected) {
